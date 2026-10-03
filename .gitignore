@@ -1,0 +1,24 @@
+# Private keys - NEVER commit these!
+ca/*_key
+ca/*.key
+ca/ca_host_key
+ca/ca_user_key
+*.pem
+*_key
+!*.pub
+
+# Generated local configs
+*.local
+*.secret
+*.bak.*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+*.swp
+*.swo
+*~
+.vscode/
+.idea/

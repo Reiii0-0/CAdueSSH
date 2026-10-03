@@ -1,0 +1,10 @@
+FROM archlinux:latest
+
+RUN pacman -Syu --noconfirm && \
+    pacman -S --noconfirm avahi nss-mdns iproute2 bind-tools
+
+COPY configs/resolved-secure.conf /etc/systemd/resolved.conf.d/dns-secure.conf
+COPY tests/test-mdns.sh /test-mdns.sh
+RUN chmod +x /test-mdns.sh
+
+CMD ["/test-mdns.sh"]

@@ -1,0 +1,14 @@
+FROM archlinux:latest
+
+# Install required packages
+RUN pacman -Syu --noconfirm && \
+    pacman -S --noconfirm systemd bind-tools
+
+# Copy the DNS config
+COPY configs/resolved-secure.conf /etc/systemd/resolved.conf.d/dns-secure.conf
+
+# Copy the test script
+COPY tests/test-dns.sh /test-dns.sh
+RUN chmod +x /test-dns.sh
+
+CMD ["/test-dns.sh"]
