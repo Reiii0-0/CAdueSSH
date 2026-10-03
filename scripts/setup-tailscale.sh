@@ -1,82 +1,59 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# setup-tailscale.sh
+# Universal Tailscale setup
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [[ -f "$SCRIPT_DIR/common.sh" ]]; then
-    source "$SCRIPT_DIR/common.sh"
-elif [[ -f "$SCRIPT_DIR/../scripts/common.sh" ]]; then
-    source "$SCRIPT_DIR/../scripts/common.sh"
-else
-    echo "Error: common.sh not found." >&2
-    exit 1
-fi
+source "$(dirname "$0")/common.sh"
+load_config
 
-log_info "Setting up Tailscale..."
+require_root
 
-# 1. Check if Tailscale is already installed
-log_step "Checking Tailscale installation..."
-if ! check_command tailscale; then
-    log_info "Tailscale not found. Installing..."
-    # 2. If not installed
+log_step "Installing Tailscale"
+if ! command -v tailscale >/dev/null; then
     if is_arch; then
-        require_root
         pkg_install tailscale
     elif is_termux; then
-        pkg_install tailscale
+        log_warn "Tailscale must be installed via the Android app for Termux."
+        exit 0
+    elif is_debian || is_fedora; then
+        curl -fsSL https://tailscale.com/install.sh | sh
     else
-        log_error "Unsupported OS for automated Tailscale installation."
+        log_error "Unsupported OS for Tailscale automatic install."
         exit 1
     fi
 else
-    log_success "Tailscale is already installed."
+    log_info "Tailscale is already installed."
 fi
 
-# 3. Start/enable tailscaled service
-log_step "Starting Tailscale service..."
-if is_arch; then
-    require_root
-    sudo systemctl enable --now tailscaled
-    log_success "Tailscale service enabled and started."
-elif is_termux; then
-    # In Termux, tailscaled might be manual
-    log_warn "Please ensure tailscaled is running in Termux or start the Tailscale app."
+if ! is_termux; then
+    log_step "Enabling and starting Tailscaled service"
+    systemctl enable --now tailscaled
 fi
 
-# 4. Check if already logged in
-log_step "Checking Tailscale status..."
+log_step "Checking Tailscale status"
 if tailscale status >/dev/null 2>&1; then
-    log_success "Tailscale is already logged in and running."
+    log_info "Tailscale is already authenticated."
 else
-    # 5. If not logged in: run tailscale up
-    log_info "Tailscale is not authenticated. Bringing interface up..."
-    if is_arch; then
-        sudo tailscale up
+    log_info "Starting Tailscale authentication flow..."
+    tailscale up
+fi
+
+if [[ "${TAILSCALE_SSH_ENABLED}" == "true" ]]; then
+    log_warn "TAILSCALE_SSH_ENABLED is true. Enabling Tailscale SSH..."
+    log_warn "Note: Tailscale SSH might conflict with OpenSSH. Ensure configurations don't overlap."
+    tailscale up --ssh
+else
+    log_info "Tailscale SSH is NOT enabled. Using standard OpenSSH via Tailscale network."
+fi
+
+# Save Tailscale IP to config if empty
+TS_IP=$(tailscale ip -4)
+if [[ -n "$TS_IP" ]]; then
+    log_info "Tailscale IP detected: $TS_IP"
+    if grep -q "^SSH_SERVER_IP=" "$(dirname "$0")/../config.env" 2>/dev/null; then
+        sed -i "s/^SSH_SERVER_IP=.*/SSH_SERVER_IP=$TS_IP/" "$(dirname "$0")/../config.env"
     else
-        tailscale up
-    fi
-    log_success "Tailscale authentication complete."
-fi
-
-# 6. On laptop: also enable tailscale set --ssh for Tailscale SSH
-if is_arch; then
-    log_step "Enabling Tailscale SSH on laptop..."
-    if confirm "Enable Tailscale SSH integration?"; then
-        sudo tailscale set --ssh
-        log_success "Tailscale SSH enabled."
+        echo "SSH_SERVER_IP=$TS_IP" >> "$(dirname "$0")/../config.env"
     fi
 fi
 
-# 7. Display Tailscale IP and status
-log_step "Current Tailscale IP:"
-tailscale ip -4
-log_info "Current Tailscale Status:"
-tailscale status
-
-# 8. Test connectivity if peer device is online
-log_step "Connectivity check..."
-if confirm "Would you like to ping a Tailscale peer?"; then
-    read -p "Enter peer hostname or IP: " peer
-    ping -c 3 "$peer" || log_warn "Could not reach peer $peer."
-fi
-
-log_success "Tailscale setup complete!"
+log_success "Tailscale setup complete"

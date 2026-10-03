@@ -1,62 +1,21 @@
 #!/usr/bin/env bash
+# CAdueSSH - CA Key Transfer Utility (v2.0)
+
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-if [[ -f "$SCRIPT_DIR/../scripts/common.sh" ]]; then
-    source "$SCRIPT_DIR/../scripts/common.sh"
-else
-    RED='\033[0;31m' GREEN='\033[0;32m' YELLOW='\033[1;33m' BLUE='\033[0;34m' BOLD='\033[1m' RESET='\033[0m'
-    log_info() { echo -e "${BLUE}[INFO]${RESET} $*"; }
-    log_error() { echo -e "${RED}[ERROR]${RESET} $*"; }
-    log_step() { echo -e "\n${BOLD}==> $1${RESET}"; }
-fi
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$PROJECT_DIR/scripts/common.sh"
 
-CA_PUB_KEY="$SCRIPT_DIR/../ca/ca_host_key.pub"
+log_step "CA Key Transfer Guide"
 
-if [[ ! -f "$CA_PUB_KEY" ]]; then
-    log_error "CA Host Public Key not found at $CA_PUB_KEY"
-    exit 1
-fi
-
-KEY_CONTENT=$(cat "$CA_PUB_KEY")
-CERT_AUTH_LINE="@cert-authority * $KEY_CONTENT"
-
-log_step "Transferring CA Public Key"
-echo "Choose a method to transfer the CA key to your phone:"
-echo "1. Display QR Code (requires qrencode)"
-echo "2. Display Raw Key for manual copy"
-echo "3. Direct SCP to phone via Tailscale (Requires sshd on Termux)"
-echo "4. Exit"
-read -rp "Select option [1-4]: " opt
-
-case "$opt" in
-    1)
-        if command -v qrencode >/dev/null 2>&1; then
-            echo "$CERT_AUTH_LINE" | qrencode -t ANSI
-        else
-            log_error "qrencode not installed. Install with: sudo pacman -S qrencode"
-        fi
-        ;;
-    2)
-        echo -e "\nCopy the following line to your phone's ~/.ssh/known_hosts file:\n"
-        echo -e "${YELLOW}$CERT_AUTH_LINE${RESET}\n"
-        ;;
-    3)
-        read -rp "Enter Termux Tailscale IP or hostname (e.g., termux-phone): " termux_ip
-        read -rp "Enter Termux SSH Port (default 8022): " termux_port
-        termux_port=${termux_port:-8022}
-        
-        echo -e "${YELLOW}$CERT_AUTH_LINE${RESET}" > /tmp/ca_host_key.pub.tmp
-        log_info "Transferring to phone..."
-        if scp -P "$termux_port" /tmp/ca_host_key.pub.tmp "$termux_ip":~/.ssh/ca_host_key.pub; then
-            log_info "File transferred successfully."
-            log_info "On your phone, run: cat ~/.ssh/ca_host_key.pub >> ~/.ssh/known_hosts"
-        else
-            log_error "SCP failed. Make sure sshd is running on Termux (run 'sshd')."
-        fi
-        rm -f /tmp/ca_host_key.pub.tmp
-        ;;
-    4|*)
-        exit 0
-        ;;
-esac
+echo "To securely transfer the CA public key to clients, you can:"
+echo "1. Display it locally and copy-paste it:"
+echo "   cat $PROJECT_DIR/ca/ca_host_key.pub"
+echo ""
+echo "2. Serve it temporarily over HTTP (requires python3):"
+echo "   cd $PROJECT_DIR/ca && python3 -m http.server 8080"
+echo "   (Then download on client using: curl -O http://<server-ip>:8080/ca_host_key.pub)"
+echo ""
+echo "3. Use standard scp if you have password auth temporarily enabled."
+echo ""
+log_success "Done."

@@ -1,101 +1,78 @@
 #!/usr/bin/env bash
+# CAdueSSH — SSH Client Setup (v2.0)
+# This script sets up the SSH client configuration on any Linux distro, including Termux.
+
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [[ -f "$SCRIPT_DIR/common.sh" ]]; then
-    source "$SCRIPT_DIR/common.sh"
-elif [[ -f "$SCRIPT_DIR/../scripts/common.sh" ]]; then
-    source "$SCRIPT_DIR/../scripts/common.sh"
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$PROJECT_DIR/scripts/common.sh"
+load_config
+
+log_step "Setting up SSH Client"
+
+# Install OpenSSH if missing
+if ! command -v ssh >/dev/null 2>&1; then
+    log_info "OpenSSH client not found. Installing..."
+    pkg_install openssh
+fi
+
+REAL_HOME="$(get_real_home)"
+SSH_DIR="$REAL_HOME/.ssh"
+mkdir -p "$SSH_DIR"
+chmod 700 "$SSH_DIR"
+
+KEY_FILE="$SSH_DIR/id_ed25519"
+if [[ -f "$KEY_FILE" ]]; then
+    log_info "SSH key $KEY_FILE already exists. Skipping generation."
 else
-    echo "Error: common.sh not found." >&2
+    log_step "Generating Ed25519 key pair..."
+    ssh-keygen -t ed25519 -C "${SSH_CLIENT_LABEL:-caduessh-client}" -f "$KEY_FILE" -N ""
+    log_success "SSH key generated."
+fi
+
+log_step "Deploying SSH Client Configuration"
+if [[ ! -f "$PROJECT_DIR/configs/ssh_config.client" ]]; then
+    log_error "Client config template not found at $PROJECT_DIR/configs/ssh_config.client"
     exit 1
 fi
 
-log_info "Setting up SSH Client for Termux..."
+CLIENT_CONF="$SSH_DIR/config"
+safe_backup "$CLIENT_CONF"
 
-# 1. Install openssh if not present
-if is_termux; then
-    log_step "Checking OpenSSH installation in Termux..."
-    if ! check_command ssh; then
-        pkg_install openssh
-    else
-        log_success "OpenSSH is already installed."
-    fi
-elif is_arch; then
-    log_step "Checking OpenSSH installation in Arch..."
-    if ! check_command ssh; then
-        pkg_install openssh
-    else
-        log_success "OpenSSH is already installed."
-    fi
+sed -e "s/{{SSH_SERVER_HOSTNAME}}/${SSH_SERVER_HOSTNAME}/g" \
+    -e "s/{{SSH_SERVER_IP}}/${SSH_SERVER_IP}/g" \
+    -e "s/{{SSH_SERVER_USER}}/${SSH_SERVER_USER}/g" \
+    -e "s/{{SSH_SERVER_PORT}}/${SSH_SERVER_PORT}/g" \
+    "$PROJECT_DIR/configs/ssh_config.client" > "$CLIENT_CONF"
+chmod 600 "$CLIENT_CONF"
+log_success "Client config deployed to $CLIENT_CONF"
+
+log_step "Setting up Certificate Authority (CA) verification"
+KNOWN_HOSTS="$SSH_DIR/known_hosts"
+touch "$KNOWN_HOSTS"
+chmod 600 "$KNOWN_HOSTS"
+
+CA_PUB_FILE="$PROJECT_DIR/ca/ca_host_key.pub"
+if [[ -f "$CA_PUB_FILE" ]]; then
+    log_info "Found CA public key in repository."
+    CA_PUB=$(cat "$CA_PUB_FILE")
 else
-    log_warn "Unsupported OS for automatic package installation. Proceeding anyway."
+    log_info "CA public key not found in repo ($CA_PUB_FILE)."
+    read -r -p "Please paste the CA public key (ssh-ed25519 ...): " CA_PUB
 fi
 
-# 2. Generate Ed25519 key if not exists
-KEY_PATH="$HOME/.ssh/id_ed25519"
-log_step "Checking for SSH key at $KEY_PATH..."
-if [[ ! -f "$KEY_PATH" ]]; then
-    log_info "Generating new Ed25519 SSH key..."
-    ssh-keygen -t ed25519 -C "phone-termux" -f "$KEY_PATH" -N ""
-    log_success "SSH key generated."
+if [[ -n "$CA_PUB" ]]; then
+    # Remove existing CA entry to prevent duplicates
+    sed -i '/@cert-authority \*/d' "$KNOWN_HOSTS"
+    echo "@cert-authority * $CA_PUB" >> "$KNOWN_HOSTS"
+    log_success "Added CA public key to known_hosts for all hosts."
 else
-    log_success "SSH key already exists."
+    log_warn "No CA public key provided. Server verification may fail."
 fi
 
-# 3. Display public key for user to add to laptop's authorized_keys
-log_info "Your public SSH key is:"
-cat "${KEY_PATH}.pub"
-log_info "Please ensure this key is added to the authorized_keys on the target host."
-if ! confirm "Have you added the key to the target host?"; then
-    log_warn "Please add it before attempting to connect."
-fi
+chown -R "$(get_real_user):$(get_real_user)" "$SSH_DIR"
 
-# 4. Create/update ~/.ssh/config
-CONFIG_TEMPLATE="$SCRIPT_DIR/../configs/ssh_config.client"
-SSH_CONFIG="$HOME/.ssh/config"
-log_step "Configuring SSH client settings..."
-mkdir -p "$HOME/.ssh"
-if [[ -f "$CONFIG_TEMPLATE" ]]; then
-    if [[ ! -f "$SSH_CONFIG" ]]; then
-        cp "$CONFIG_TEMPLATE" "$SSH_CONFIG"
-        log_success "Created ~/.ssh/config from template."
-    else
-        log_warn "~/.ssh/config already exists. Please merge settings manually from $CONFIG_TEMPLATE."
-    fi
-else
-    log_warn "Client config template not found at $CONFIG_TEMPLATE."
-fi
-
-# 5. Import CA public key
-CA_PUB_PATH="$SCRIPT_DIR/../ca/ca_host_key.pub"
-KNOWN_HOSTS="$HOME/.ssh/known_hosts"
-log_step "Configuring CA for known_hosts..."
-if [[ -f "$CA_PUB_PATH" ]]; then
-    CA_KEY=$(cat "$CA_PUB_PATH")
-    if grep -q "$CA_KEY" "$KNOWN_HOSTS" 2>/dev/null; then
-        log_success "CA key is already in known_hosts."
-    else
-        echo "@cert-authority * $CA_KEY" >> "$KNOWN_HOSTS"
-        log_success "Added CA key to known_hosts."
-    fi
-else
-    log_warn "CA public key not found at $CA_PUB_PATH. Skipping known_hosts CA setup."
-fi
-
-# 7. Set proper permissions
-log_step "Setting secure permissions for ~/.ssh..."
-chmod 700 "$HOME/.ssh"
-chmod 600 "$HOME/.ssh/id_ed25519" 2>/dev/null || true
-chmod 644 "$HOME/.ssh/id_ed25519.pub" 2>/dev/null || true
-chmod 600 "$HOME/.ssh/config" 2>/dev/null || true
-chmod 644 "$HOME/.ssh/known_hosts" 2>/dev/null || true
-log_success "Permissions set."
-
-# 8. Test connection if Tailscale is active
-log_step "Testing SSH connection to 'arete' (Target Host)..."
-if confirm "Do you want to test the connection to 'arete' now?"; then
-    ssh arete "echo 'SSH connection successful!'" || log_error "SSH connection failed."
-fi
-
-log_success "SSH client setup complete!"
+log_success "Client setup complete!"
+echo -e "\n${COLOR_CYAN}Please copy your public key and add it to the server's authorized_keys:${COLOR_RESET}"
+cat "${KEY_FILE}.pub"
+echo -e "\n${COLOR_GREEN}Then, test the connection by running: utils/connect.sh${COLOR_RESET}\n"

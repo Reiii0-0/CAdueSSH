@@ -1,31 +1,50 @@
+# CAdueSSH — Hardened SSH Server Configuration
+# This is a TEMPLATE. Placeholders are replaced during deployment.
+# Do not edit /etc/ssh/sshd_config directly; modify this template instead.
+
 Port 22
 ListenAddress 0.0.0.0
+
+# Host Keys
 HostKey /etc/ssh/ssh_host_ed25519_key
-HostCertificate /etc/ssh/ssh_host_ed25519_key-cert.pub
-TrustedUserCAKeys /etc/ssh/ca_user_key.pub
+# HostCertificate and TrustedUserCAKeys are added via drop-in after CA setup
+
+# Modern Cryptography (Post-Quantum + Curve25519)
 KexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org
 Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com
 MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
+
+# Authentication
 PermitRootLogin no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes
 AuthenticationMethods publickey
 AuthorizedKeysFile .ssh/authorized_keys
+
+# Access Control
+AllowUsers {{SSH_SERVER_USER}}
+
+# Rate Limiting
 MaxAuthTries 3
 MaxSessions 3
 LoginGraceTime 20
 MaxStartups 3:50:10
+
+# Hardening
 X11Forwarding no
 AllowAgentForwarding no
 AllowTcpForwarding no
 PermitTunnel no
 GatewayPorts no
 PermitUserEnvironment no
-AllowUsers rei
+
+# Logging & Session
 UsePAM yes
 PrintMotd no
 LogLevel VERBOSE
 ClientAliveInterval 300
 ClientAliveCountMax 2
-Subsystem sftp /usr/lib/ssh/sftp-server
+
+# SFTP
+Subsystem sftp {{SFTP_PATH}}

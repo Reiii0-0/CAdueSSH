@@ -1,70 +1,64 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# setup-ssh-ca.sh
+# Sets up the SSH Certificate Authority
 
-# Source common functions
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "${SCRIPT_DIR}/common.sh"
-
-PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-CA_DIR="${PROJECT_ROOT}/ca"
-
-log_step "Starting SSH Certificate Authority setup"
+source "$(dirname "$0")/common.sh"
+load_config
 
 require_root
 
-# 1. Create CA directory at project's ca/ folder
-log_info "Creating CA directory at ${CA_DIR}..."
-mkdir -p "${CA_DIR}"
-chmod 700 "${CA_DIR}"
-
-# 2. Generate CA host key pair
-if [[ ! -f "${CA_DIR}/ca_host_key" ]]; then
-    log_info "Generating CA host key pair..."
-    ssh-keygen -t ed25519 -f "${CA_DIR}/ca_host_key" -C "SSH Host CA" -N ""
-    log_success "CA host key pair generated."
-else
-    log_info "CA host key pair already exists."
-fi
-
-# 3. Generate CA user key pair
-if [[ ! -f "${CA_DIR}/ca_user_key" ]]; then
-    log_info "Generating CA user key pair..."
-    ssh-keygen -t ed25519 -f "${CA_DIR}/ca_user_key" -C "SSH User CA" -N ""
-    log_success "CA user key pair generated."
-else
-    log_info "CA user key pair already exists."
-fi
-
-# 4. Sign the laptop's host key
-log_info "Signing the laptop's host key..."
-if [[ -f /etc/ssh/ssh_host_ed25519_key.pub ]]; then
-    ssh-keygen -s "${CA_DIR}/ca_host_key" -I "arete-host" -h -n arete -V +520w /etc/ssh/ssh_host_ed25519_key.pub
-    log_success "Host key signed successfully."
-else
-    log_error "/etc/ssh/ssh_host_ed25519_key.pub not found! Please run setup-ssh-server.sh first."
+if [[ -z "$SSH_SERVER_HOSTNAME" ]]; then
+    log_error "SSH_SERVER_HOSTNAME is not defined in config"
     exit 1
 fi
 
-# 5. Copy the host certificate to /etc/ssh/
-# The host certificate is placed alongside the host key by ssh-keygen.
-log_info "Host certificate generated at /etc/ssh/ssh_host_ed25519_key-cert.pub"
+# Detect Tailscale IP if not set
+if [[ -z "$SSH_SERVER_IP" ]] && command -v tailscale >/dev/null; then
+    SSH_SERVER_IP=$(tailscale ip -4 2>/dev/null)
+fi
 
-# 6. Copy CA User public key to /etc/ssh/ca_user_key.pub
-log_info "Deploying CA user public key to /etc/ssh/..."
-cp "${CA_DIR}/ca_user_key.pub" /etc/ssh/ca_user_key.pub
+CA_DIR="/etc/ssh/ca"
+CA_VALIDITY="-5m:+52w1d" # ~1 year
 
-# 7. Set appropriate permissions for /etc/ssh/ca_user_key.pub
+log_step "Setting up Certificate Authority in $CA_DIR"
+mkdir -p "$CA_DIR"
+chmod 700 "$CA_DIR"
+
+if [[ ! -f "$CA_DIR/ca_host_key" ]]; then
+    log_info "Generating CA Host Key..."
+    ssh-keygen -t ed25519 -f "$CA_DIR/ca_host_key" -N "" -C "CA_Host_Key_$SSH_SERVER_HOSTNAME" -q
+else
+    log_info "CA Host Key already exists"
+fi
+
+if [[ ! -f "$CA_DIR/ca_user_key" ]]; then
+    log_info "Generating CA User Key..."
+    ssh-keygen -t ed25519 -f "$CA_DIR/ca_user_key" -N "" -C "CA_User_Key_$SSH_SERVER_HOSTNAME" -q
+else
+    log_info "CA User Key already exists"
+fi
+
+log_step "Signing Host Key"
+if [[ ! -f /etc/ssh/ssh_host_ed25519_key.pub ]]; then
+    log_error "/etc/ssh/ssh_host_ed25519_key.pub not found! Please run setup-ssh-server.sh --keys-only first."
+    exit 1
+fi
+
+PRINCIPALS="${SSH_SERVER_HOSTNAME}"
+[[ -n "$SSH_SERVER_IP" ]] && PRINCIPALS="${PRINCIPALS},${SSH_SERVER_IP}"
+
+log_info "Signing host key with principals: $PRINCIPALS"
+ssh-keygen -s "$CA_DIR/ca_host_key" -I "${SSH_SERVER_HOSTNAME}-host" -h -n "$PRINCIPALS" -V "$CA_VALIDITY" /etc/ssh/ssh_host_ed25519_key.pub
+
+log_step "Deploying CA keys for SSHD"
+cp "$CA_DIR/ca_user_key.pub" /etc/ssh/ca_user_key.pub
 chmod 644 /etc/ssh/ca_user_key.pub
-chown root:root /etc/ssh/ca_user_key.pub
-log_success "CA user public key deployed."
 
-# 8. Restart sshd
-log_info "Restarting sshd service to apply CA configurations..."
-systemctl restart sshd.service
-log_success "sshd service restarted."
-
-# 9. Verify certificate
-log_info "Verifying host certificate..."
+log_step "Verifying signed host certificate"
 ssh-keygen -L -f /etc/ssh/ssh_host_ed25519_key-cert.pub
 
-log_step "SSH CA setup completed successfully."
+SSH_SERVICE=$(get_ssh_service_name)
+log_step "Restarting $SSH_SERVICE"
+systemctl restart "$SSH_SERVICE"
+
+log_success "SSH CA setup complete."

@@ -1,124 +1,86 @@
-# 🛡️ CAdueSSH: Ultimate Secure SSH Tunnel
+# CAdueSSH
+> Secure SSH tunneling between any two devices with zero-trust architecture.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Security: Defense in Depth](https://img.shields.io/badge/Security-7_Layers-blue.svg)]()
-[![Tailscale](https://img.shields.io/badge/Network-Tailscale-orange.svg)]()
-[![OS: CachyOS](https://img.shields.io/badge/OS-CachyOS-green.svg)]()
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
+[![Shell](https://img.shields.io/badge/Shell-Bash-green.svg)](https://gnu.org/software/bash)
+[![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Android-lightgrey.svg)]()
+[![Security](https://img.shields.io/badge/Security-7--Layer-red.svg)]()
 
-## 📌 Apa ini? (What is this?)
-CAdueSSH adalah solusi dan panduan lengkap untuk membangun koneksi SSH remote access yang sangat aman dari HP Android (Termux) ke Laptop CachyOS. 
-Proyek ini menghilangkan kebutuhan akan VPS (Virtual Private Server) dan public IP dengan memanfaatkan **Tailscale mesh VPN (WireGuard)**. Sistem ini juga menggunakan **SSH Certificate Authority (CA)** untuk mencegah serangan *Man-in-The-Middle (MITM)* secara mutlak, sehingga menghilangkan proses Trust On First Use (TOFU).
+CAdueSSH is a zero-configuration, secure-by-default mesh SSH networking solution. It creates an impenetrable tunnel between devices using Tailscale's WireGuard mesh and enforces strict access controls with an SSH Certificate Authority (CA). By eliminating Trust On First Use (TOFU) and leveraging defense-in-depth, CAdueSSH allows you to safely connect to your devices from anywhere without exposing ports to the public internet or relying on traditional VPS relays.
 
-## 🛡️ Fitur Keamanan (7-Layer Defense-in-Depth)
-Sistem ini menggunakan pendekatan keamanan berlapis (defense-in-depth):
-1. **Transport Layer Security**: VPN mesh WireGuard via Tailscale.
-2. **Authentication Layer**: Ed25519 SSH Keys (Tanpa password).
-3. **Trust Layer**: SSH Certificate Authority (CA) untuk verifikasi host (Anti-MITM).
-4. **Network Layer Isolation**: UFW Firewall hanya mengizinkan SSH dari subnet Tailscale (`100.x.y.z`).
-5. **Intrusion Prevention**: Fail2Ban (Auto-ban setelah 3 kali percobaan gagal).
-6. **DNS Security**: Cloudflare DNS-over-TLS (DoT) + DNSSEC (mencegah DNS spoofing).
-7. **Protocol Hardening**: Menonaktifkan LLMNR/mDNS, OpenSSH hardened config.
+## Features
+CAdueSSH implements a 7-layer defense-in-depth security model:
+1. **WireGuard Tunnel (Tailscale):** Encrypted mesh networking without open ports.
+2. **UFW Firewall:** Strict ingress/egress filtering, only allowing Tailscale traffic.
+3. **SSH Certificate Authority:** Eliminates MITM attacks and TOFU completely.
+4. **Public-Key Only Auth:** Password authentication is strictly disabled.
+5. **Fail2Ban:** Active monitoring and automated banning of malicious actors.
+6. **DNS-over-TLS (DoT):** Prevents DNS spoofing and ISP snooping.
+7. **LLMNR/mDNS Disabled:** Mitigates local network poisoning attacks.
 
-## 🚀 Quick Start
+## Supported Platforms
 
-### 1. Laptop Setup (CachyOS)
-Jalankan di laptop (Lenovo LOQ 15ARP9):
+| OS Family | Architectures | Status | Notes |
+| :--- | :--- | :--- | :--- |
+| Arch Linux | x86_64, aarch64 | ✅ Supported | Includes CachyOS, EndeavourOS |
+| Debian/Ubuntu | x86_64, aarch64 | ✅ Supported | Full support for APT-based distros |
+| Fedora | x86_64, aarch64 | ✅ Supported | DNF-based environments |
+| Android | aarch64 | ✅ Supported | Via Termux |
+
+## Quick Start
+
+### Server Setup (The host you want to access)
 ```bash
-git clone https://github.com/Reiii0-0/CAdueSSH
+git clone https://github.com/Reiii0-0/CAdueSSH.git
 cd CAdueSSH
-sudo bash setup.sh laptop
+sudo bash setup.sh server
 ```
 
-### 2. Phone Setup (Android/Termux)
-Jalankan di Termux HP Android Anda:
+### Client Setup (The device you are connecting from)
 ```bash
-git clone https://github.com/Reiii0-0/CAdueSSH
+git clone https://github.com/Reiii0-0/CAdueSSH.git
 cd CAdueSSH
-bash setup.sh phone
+bash setup.sh client
 ```
 
-## 🏗️ Arsitektur
-
+## Architecture
 ```mermaid
-flowchart LR
-    subgraph Android["📱 HP Android (Termux)"]
-        SSHClient["SSH Client"]
-    end
-    
-    subgraph Tailscale["🌐 Tailscale Mesh (WireGuard)"]
-        Tunnel["Encrypted Tunnel\n(100.x.y.z)"]
-    end
-    
-    subgraph Laptop["💻 Laptop (CachyOS / Arete)"]
-        UFW["UFW Firewall\n(Allow 100.x.y.z)"]
-        Fail2Ban["Fail2Ban"]
-        SSHD["OpenSSH 10.5p1"]
-    end
-    
-    SSHClient -->|Connect TCP/22| Tunnel
-    Tunnel --> UFW
-    UFW -->|Pass| Fail2Ban
-    Fail2Ban --> SSHD
+graph LR
+    Client[Client Device] -->|WireGuard Tunnel| Tailscale[Tailscale Mesh]
+    Tailscale -->|Encrypted SSH| Server[Server Node]
 ```
 
-## 🕵️ Anti-MITM (SSH CA)
-Dengan SSH tradisional, Anda harus melakukan Trust On First Use (TOFU), yang rentan terhadap spoofing jaringan saat pertama kali connect. CAdueSSH menggunakan Certificate Authority (CA):
+## How It Works
+Traditional SSH relies on Trust On First Use (TOFU), leaving the initial connection vulnerable to Man-In-The-Middle (MITM) attacks. CAdueSSH generates a local SSH Certificate Authority (CA). The server trusts certificates signed by the CA, and the client receives a signed certificate. This guarantees cryptographic trust from the very first connection attempt.
 
-```mermaid
-sequenceDiagram
-    participant User as Termux
-    participant Laptop as Arete (SSHD)
-    participant CA as Offline CA Key
+## Command Reference
 
-    Note over CA,Laptop: 1. CA men-sign Host Key Arete (Sekali)
-    User->>Laptop: 2. Connect ke SSH
-    Laptop-->>User: 3. Kirim Host Certificate
-    Note over User: 4. Cek CA Pub Key di known_hosts
-    User->>User: 5. Validasi Sertifikat Sukses!
-    User->>Laptop: 6. Koneksi aman tanpa prompt TOFU
-```
+| Command / Flag | Description |
+| :--- | :--- |
+| `bash setup.sh server` | Installs and configures CAdueSSH in Server mode |
+| `bash setup.sh client` | Installs and configures CAdueSSH in Client mode |
+| `bash setup.sh --help` | Displays help information |
 
-## 📋 Prerequisites
-- Laptop dengan OS CachyOS (Arch Linux based).
-- HP Android dengan aplikasi Termux.
-- Akun Tailscale (Gratis).
-- Koneksi Internet.
-
-## 📱 Penggunaan Harian
-Setelah setup selesai, Anda cukup menjalankan perintah ini dari Termux untuk masuk ke laptop Anda kapan saja dan dari mana saja:
+## Daily Usage
+Once setup is complete, you can connect normally via SSH using your device's Tailscale IP or hostname:
 ```bash
-ssh rei@100.x.y.z
-# Ganti 100.x.y.z dengan IP Tailscale Laptop (Arete)
+ssh your-username@your-hostname
 ```
 
-## 🛠️ Command Reference Table (`setup.sh`)
+## Project Structure
+```text
+CAdueSSH/
+├── setup.sh            # Main installer script
+├── ca/                 # SSH Certificate Authority management
+├── docs/               # Documentation (Architecture, Security, etc.)
+└── tests/              # Sandbox test environments
+```
 
-| Command | Subcommand | Deskripsi |
-|---------|------------|-----------|
-| `setup.sh` | `laptop` | Inisialisasi UFW, Fail2Ban, SSHD config, DNS DoT di laptop |
-| `setup.sh` | `phone` | Setup SSH client config dan import CA public key di Termux |
-| `setup.sh` | `ca-init` | Membuat SSH Certificate Authority (Lakukan di mesin offline/aman) |
-| `setup.sh` | `sign` | Men-sign host key laptop dengan CA |
-| `setup.sh` | `audit` | Menjalankan security check / audit di laptop |
+## Configuration
+The `setup.sh` wizard interactively detects your environment and generates a `config.env` file. This file stores essential variables like your Tailscale IP, ports, and usernames, ensuring reproducibility.
 
-## ✅ Security Checklist
-- [x] Tailscale installed and authenticated
-- [x] SSH password authentication disabled
-- [x] UFW active and blocking port 22 from public/LAN IP
-- [x] Fail2Ban running and monitoring sshd
-- [x] `systemd-resolved` configured for DNS-over-TLS
-- [x] LLMNR and mDNS disabled in systemd-resolved
-- [x] Host keys signed by CA
+## Contributing
+Contributions are welcome. Please read our contributing guidelines before submitting pull requests. Ensure all code changes pass the provided sandbox tests.
 
-## 🔧 Troubleshooting Quick Reference
-- **Connection Refused**: Cek apakah Tailscale berjalan (`tailscale status`) dan UFW mengizinkan IP Tailscale.
-- **Host Key Verification Failed**: Pastikan file `@cert-authority` ada di `~/.ssh/known_hosts` Termux Anda.
-- **Locked out by Fail2Ban**: Di laptop, jalankan `sudo fail2ban-client set sshd unbanip <IP_HP>`.
-
-Selengkapnya baca [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
-
-## 📄 License
-Proyek ini dilisensikan di bawah [MIT License](LICENSE).
-
-## 🤝 Contributing
-Issues dan Pull Requests sangat dipersilakan! Silakan baca panduan di repositori GitHub ini.
+## License
+This project is licensed under the MIT License - see the LICENSE file for details.

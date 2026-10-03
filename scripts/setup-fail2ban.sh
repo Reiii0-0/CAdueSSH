@@ -1,51 +1,68 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# setup-fail2ban.sh
+# Configures Fail2Ban for SSH protection
 
-# Source common functions
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "${SCRIPT_DIR}/common.sh"
-
-log_step "Starting Fail2Ban setup for SSH"
+source "$(dirname "$0")/common.sh"
+load_config
 
 require_root
 
-# 1. Install fail2ban if not present
-if ! check_command fail2ban-client; then
-    log_info "Fail2Ban not found. Installing fail2ban..."
-    pkg_install fail2ban
-    log_success "Fail2Ban installed."
-else
-    log_info "Fail2Ban is already installed."
+log_step "Installing fail2ban"
+if ! command -v fail2ban-server >/dev/null; then
+    if is_arch; then
+        pkg_install fail2ban
+    elif is_debian; then
+        pkg_install fail2ban
+    elif is_fedora; then
+        pkg_install fail2ban
+    else
+        log_error "Unsupported OS for automatic fail2ban installation"
+        exit 1
+    fi
 fi
 
-# 2. Backup existing config
-if [[ -f /etc/fail2ban/jail.local ]]; then
-    safe_backup /etc/fail2ban/jail.local
-fi
-
-# 3. Deploy jail.local with SSH jail config from configs/fail2ban-sshd.conf
-CONFIG_SRC="${SCRIPT_DIR}/../configs/fail2ban-sshd.conf"
-if [[ -f "${CONFIG_SRC}" ]]; then
-    log_info "Deploying Fail2Ban sshd configuration..."
-    mkdir -p /etc/fail2ban/jail.d
-    cp "${CONFIG_SRC}" /etc/fail2ban/jail.d/sshd.conf
-    chmod 644 /etc/fail2ban/jail.d/sshd.conf
-    log_success "Fail2Ban sshd configuration deployed."
-else
-    log_error "Fail2Ban config not found at ${CONFIG_SRC}"
+log_step "Configuring fail2ban"
+TEMPLATE_PATH="$(dirname "$0")/../configs/fail2ban-sshd.conf"
+if [[ ! -f "$TEMPLATE_PATH" ]]; then
+    log_error "Template $TEMPLATE_PATH not found"
     exit 1
 fi
 
-# 4. Enable and restart fail2ban
-log_info "Enabling and restarting fail2ban service..."
-systemctl enable fail2ban.service
-systemctl restart fail2ban.service
-log_success "Fail2Ban service restarted."
+PORT="${SSH_SERVER_PORT:-22}"
+BACKEND="auto"
+LOGPATH=""
 
-# 5. Verify jail is active
-log_info "Verifying Fail2Ban sshd jail status..."
-# Brief sleep to allow service to fully start and create the sockets
-sleep 2
-fail2ban-client status sshd || log_warn "Failed to get sshd jail status. It might take a moment to initialize."
+if command -v journalctl >/dev/null; then
+    SSH_SERVICE=$(get_ssh_service_name)
+    BACKEND="systemd"
+    LOGPATH="journalmatch = _SYSTEMD_UNIT=$SSH_SERVICE"
+else
+    if [[ -f /var/log/auth.log ]]; then
+        LOGPATH="logpath = /var/log/auth.log"
+    elif [[ -f /var/log/secure ]]; then
+        LOGPATH="logpath = /var/log/secure"
+    else
+        LOGPATH="logpath = /var/log/messages"
+    fi
+fi
 
-log_step "Fail2Ban setup completed successfully."
+BANACTION="iptables-multiport"
+if command -v ufw >/dev/null; then
+    BANACTION="ufw"
+elif command -v firewall-cmd >/dev/null; then
+    BANACTION="firewallcmd-rich-rules"
+fi
+
+# Generate configuration
+mkdir -p /etc/fail2ban/jail.d
+sed -e "s|{{SSH_SERVER_PORT}}|$PORT|g" \
+    -e "s|{{FAIL2BAN_BACKEND}}|$BACKEND|g" \
+    -e "s|{{FAIL2BAN_LOGPATH}}|$LOGPATH|g" \
+    -e "s|{{FAIL2BAN_BANACTION}}|$BANACTION|g" \
+    "$TEMPLATE_PATH" > /etc/fail2ban/jail.d/sshd.conf
+
+log_step "Restarting fail2ban service"
+systemctl restart fail2ban
+systemctl enable fail2ban
+
+log_success "Fail2Ban setup complete"

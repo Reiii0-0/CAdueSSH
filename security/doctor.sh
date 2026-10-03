@@ -1,73 +1,39 @@
 #!/usr/bin/env bash
+# CAdueSSH - Diagnostic & Auto-fix Tool (v2.0)
+
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [[ -f "$SCRIPT_DIR/common.sh" ]]; then
-    source "$SCRIPT_DIR/common.sh"
-elif [[ -f "$SCRIPT_DIR/../scripts/common.sh" ]]; then
-    source "$SCRIPT_DIR/../scripts/common.sh"
-else
-    echo "Error: common.sh not found." >&2
-    exit 1
-fi
-
-log_info "Starting Security Doctor..."
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$PROJECT_DIR/scripts/common.sh"
 require_root
+load_config
 
-fix_service() {
-    local srv=$1
-    if ! systemctl is-active --quiet "$srv"; then
-        log_warn "Service $srv is not running."
-        if confirm "Attempt to start and enable $srv?"; then
-            sudo systemctl enable --now "$srv" || true
-            if systemctl is-active --quiet "$srv"; then
-                log_success "$srv started successfully."
-            else
-                log_error "Failed to start $srv."
-            fi
-        fi
-    else
-        log_success "Service $srv is running optimally."
+log_step "CAdueSSH Doctor - Diagnostics and Auto-Fix"
+
+FIX_NEEDED=0
+
+if ! grep -q "^PermitRootLogin no" /etc/ssh/sshd_config /etc/ssh/sshd_config.d/* 2>/dev/null; then
+    log_warn "Root login seems to be enabled."
+    if confirm "Disable Root Login now?"; then
+        echo "PermitRootLogin no" > /etc/ssh/sshd_config.d/99-cadue-root.conf
+        FIX_NEEDED=1
+        log_success "Root login disabled."
     fi
-}
-
-log_step "Checking Tailscale..."
-if check_command tailscale; then
-    fix_service tailscaled
-else
-    log_warn "Tailscale is not installed."
 fi
 
-log_step "Checking OpenSSH Daemon (sshd)..."
-if check_command sshd; then
-    fix_service sshd
-else
-    log_warn "OpenSSH server is not installed."
-fi
-
-log_step "Checking Firewall (UFW)..."
-if check_command ufw; then
-    if sudo ufw status | grep -q "Status: inactive"; then
-        log_warn "UFW is installed but inactive."
-        if confirm "Enable UFW?"; then
-            sudo ufw enable
-            log_success "UFW enabled."
-        fi
-    else
-        log_success "UFW is active."
+if ! grep -q "^PasswordAuthentication no" /etc/ssh/sshd_config /etc/ssh/sshd_config.d/* 2>/dev/null; then
+    log_warn "Password Authentication seems to be enabled."
+    if confirm "Disable Password Authentication now?"; then
+        echo "PasswordAuthentication no" > /etc/ssh/sshd_config.d/99-cadue-pass.conf
+        FIX_NEEDED=1
+        log_success "Password Authentication disabled."
     fi
-else
-    log_warn "UFW is not installed."
 fi
 
-log_step "Checking Fail2Ban..."
-if check_command fail2ban-client; then
-    fix_service fail2ban
+if [[ $FIX_NEEDED -eq 1 ]]; then
+    SSH_SVC=$(get_ssh_service_name)
+    systemctl restart "$SSH_SVC"
+    log_success "Restarted SSH service."
 else
-    log_warn "Fail2Ban is not installed."
+    log_success "No critical fixes required."
 fi
-
-log_step "Checking systemd-resolved (DNS)..."
-fix_service systemd-resolved
-
-log_info "Doctor diagnosis complete."

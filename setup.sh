@@ -1,191 +1,141 @@
 #!/usr/bin/env bash
-# setup.sh - Master entry point for CAdueSSH
-set -euo pipefail
+# ============================================================
+# CAdueSSH - Universal SSH + Tailscale + CA setup
+# Version 2.0.0
+# ============================================================
 
-# Find script dir
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
-export PROJECT_DIR="$SCRIPT_DIR"
+VERSION="2.0.0"
 
-if [[ ! -f "$PROJECT_DIR/scripts/common.sh" || ! -f "$PROJECT_DIR/scripts/detect-env.sh" ]]; then
-    echo "Error: Core scripts not found. Ensure you are in the project root."
-    exit 1
-fi
-
-source "$PROJECT_DIR/scripts/common.sh"
-source "$PROJECT_DIR/scripts/detect-env.sh"
-
-# Global flags
-export DRY_RUN=false
-export VERBOSE=false
-export AUTO_YES=false
-
-show_banner() {
-    echo -e "${CYAN}${BOLD}"
-    cat << 'EOF'
-   ____    _      _             ____  ____  _   _ 
-  / ___|  / \  __| |_   _  ___ / ___|/ ___|| | | |
- | |     / _ \/ _` | | | |/ _ \\___ \\___ \| |_| |
- | |___ / ___ \ (_| | |_| |  __/ ___) |__) |  _  |
-  \____/_/   \_\__,_|\__,_|\___|____/____/|_| |_|
-                                                  
-EOF
-    echo -e "   Secure SSH Tunneling & CA Infrastructure Setup${RESET}\n"
-}
+# Source libraries
+source "$(dirname "$0")/scripts/common.sh"
+source "$(dirname "$0")/scripts/detect-env.sh"
 
 show_help() {
-    show_banner
-    echo -e "${BOLD}Usage:${RESET} $0 [command] [options]"
-    echo ""
-    echo -e "${BOLD}Commands:${RESET}"
-    echo "  laptop   Setup as the host/server (requires root/sudo)"
-    echo "  phone    Setup as the client (Termux)"
-    echo "  audit    Run security audit"
-    echo "  doctor   Check system for issues"
-    echo "  status   Show status of all components"
-    echo "  revoke   Revoke access"
-    echo ""
-    echo -e "${BOLD}Options:${RESET}"
-    echo "  --dry-run   Show what would be done without doing it"
-    echo "  --verbose   Enable verbose output"
-    echo "  --yes, -y   Skip confirmations"
-    echo "  --help, -h  Show this help message"
-    echo ""
+    echo -e "${CYAN}${BOLD}"
+    echo '  ____    _       _            ____ ____  _   _ '
+    echo ' / ___|  / \   __| |_   _  ___/ ___/ ___|| | | |'
+    echo '| |     / _ \ / _` | | | |/ _ \___ \___ \| |_| |'
+    echo '| |___ / ___ \ (_| | |_| |  __/___) |__) |  _  |'
+    echo ' \____/_/   \_\__,_|\__,_|\___|____/____/|_| |_|'
+    echo -e "${RESET}"
+    echo -e "CAdueSSH v${VERSION} - Secure SSH Tunnel Setup"
+    echo -e "\nUsage: ./setup.sh [command] [options]"
+    echo -e "\n${BOLD}Commands:${RESET}"
+    echo "  server      Set up this device as a server (aliases: laptop, host)"
+    echo "  client      Set up this device as a client (alias: phone)"
+    echo "  wizard      Run the interactive configuration wizard"
+    echo "  connect     Quick connect to the server using config values"
+    echo "  audit       Run security audit on the SSH configuration"
+    echo "  doctor      Check system dependencies and configuration"
+    echo "  status      Show current service status"
+    echo "  revoke      Revoke a client certificate"
+    echo -e "\n${BOLD}Options:${RESET}"
+    echo "  -y, --yes      Skip confirmations"
+    echo "  -h, --help     Show this help message"
+    echo "  -v, --version  Show version information"
+    echo "  --dry-run      Show what would be done without making changes"
+    echo "  --verbose      Enable verbose output"
 }
 
-run_script() {
-    local script_path="$1"
-    if [[ -x "$script_path" ]]; then
-        if [[ "$DRY_RUN" == "true" ]]; then
-            log_info "[DRY RUN] Would execute: $script_path"
-        else
-            "$script_path"
-        fi
-    elif [[ -f "$script_path" ]]; then
-        if [[ "$DRY_RUN" == "true" ]]; then
-            log_info "[DRY RUN] Would execute: bash $script_path"
-        else
-            bash "$script_path"
-        fi
-    else
-        log_warn "Script not found: $script_path (Skipping)"
-    fi
-}
-
-# Parse options and command
+# Parse options
 COMMAND=""
-POSITIONAL_ARGS=()
+DRY_RUN=0
+VERBOSE=0
 
 while [[ $# -gt 0 ]]; do
     case $1 in
-        --dry-run)
-            DRY_RUN=true
-            shift
-            ;;
-        --verbose)
-            VERBOSE=true
-            set -x
-            shift
-            ;;
-        --yes|-y)
-            AUTO_YES=true
-            shift
-            ;;
-        --help|-h)
-            show_help
-            exit 0
-            ;;
-        -*)
-            log_error "Unknown option: $1"
-            show_help
-            exit 1
-            ;;
-        *)
-            POSITIONAL_ARGS+=("$1")
-            shift
-            ;;
+        server|laptop|host) COMMAND="server"; shift ;;
+        client|phone) COMMAND="client"; shift ;;
+        wizard|audit|doctor|status|revoke|connect) COMMAND="$1"; shift ;;
+        -y|--yes) AUTO_YES=1; shift ;;
+        -h|--help) show_help; exit 0 ;;
+        -v|--version) echo "CAdueSSH v${VERSION}"; exit 0 ;;
+        --dry-run) DRY_RUN=1; shift ;;
+        --verbose) VERBOSE=1; shift ;;
+        *) log_error "Unknown option: $1"; show_help; exit 1 ;;
     esac
 done
-
-if [[ ${#POSITIONAL_ARGS[@]} -gt 0 ]]; then
-    COMMAND="${POSITIONAL_ARGS[0]}"
-fi
 
 if [[ -z "$COMMAND" ]]; then
     show_help
     exit 0
 fi
 
-show_banner
+if [[ $VERBOSE -eq 1 ]]; then
+    set -x
+fi
 
-case "$COMMAND" in
-    laptop)
-        log_step "Starting Laptop Setup (Server Role)"
-        if [[ $EUID -ne 0 ]]; then
-            log_error "The 'laptop' setup must be run as root (or with sudo)."
+run_script() {
+    local script="$1"
+    local script_path="${PROJECT_DIR}/${script}"
+    shift
+    if [[ -f "$script_path" ]]; then
+        if [[ $DRY_RUN -eq 1 ]]; then
+            log_info "[DRY-RUN] Would execute: $script_path $*"
+        else
+            log_info "Executing $script..."
+            "$script_path" "$@"
+        fi
+    else
+        log_error "Script not found: $script_path"
+        exit 1
+    fi
+}
+
+case $COMMAND in
+    wizard)
+        run_script "scripts/wizard.sh"
+        ;;
+    server)
+        if [[ ! -f "${PROJECT_DIR}/config.env" ]]; then
+            run_script "scripts/wizard.sh"
+        fi
+        load_config
+        log_step "Starting Server Setup"
+        
+        # 1. Setup SSH Server (Generate Keys ONLY)
+        run_script "scripts/setup-ssh-server.sh" --keys-only
+        
+        # 2. Setup CA and Sign Host Key
+        run_script "scripts/setup-ssh-ca.sh"
+        
+        # 3. Deploy SSHD Config
+        run_script "scripts/setup-ssh-server.sh" --deploy-config
+        
+        # 4. Tailscale
+        run_script "scripts/setup-tailscale.sh"
+        
+        # 5. Security scripts
+        run_script "scripts/setup-firewall.sh"
+        run_script "scripts/setup-fail2ban.sh"
+        run_script "scripts/harden-dns.sh"
+        run_script "scripts/disable-llmnr-mdns.sh"
+        run_script "security/audit.sh"
+        
+        log_success "Server setup completed successfully!"
+        ;;
+    client)
+        if [[ ! -f "${PROJECT_DIR}/config.env" ]]; then
+            run_script "scripts/wizard.sh"
+        fi
+        load_config
+        log_step "Starting Client Setup"
+        
+        run_script "scripts/setup-ssh-client.sh"
+        run_script "scripts/setup-tailscale.sh"
+        
+        log_success "Client setup completed successfully!"
+        ;;
+    connect)
+        load_config
+        if [[ -z "$SSH_SERVER_IP" || -z "$SSH_SERVER_USER" ]]; then
+            log_error "Server IP or User not set in config.env"
             exit 1
         fi
-        
-        run_script "$PROJECT_DIR/scripts/setup-ssh-server.sh"
-        run_script "$PROJECT_DIR/scripts/setup-ssh-ca.sh"
-        run_script "$PROJECT_DIR/scripts/setup-tailscale.sh"
-        run_script "$PROJECT_DIR/scripts/setup-firewall.sh"
-        run_script "$PROJECT_DIR/scripts/setup-fail2ban.sh"
-        run_script "$PROJECT_DIR/security/harden-dns.sh"
-        run_script "$PROJECT_DIR/security/disable-llmnr-mdns.sh"
-        run_script "$PROJECT_DIR/security/audit.sh"
-        
-        log_success "Laptop setup completed."
+        log_info "Connecting to ${SSH_SERVER_USER}@${SSH_SERVER_IP}..."
+        ssh -p "${SSH_SERVER_PORT:-22}" "${SSH_SERVER_USER}@${SSH_SERVER_IP}"
         ;;
-    
-    phone)
-        log_step "Starting Phone Setup (Client Role)"
-        if [[ "$ENV_IS_PHONE" != "true" ]]; then
-            log_warn "This doesn't look like Termux, but proceeding anyway."
-        fi
-        
-        run_script "$PROJECT_DIR/scripts/setup-ssh-client.sh"
-        run_script "$PROJECT_DIR/scripts/setup-tailscale.sh"
-        
-        if confirm "Do you want to connect to the laptop now?" "y"; then
-            log_info "Please run your ssh command manually or run the connection script."
-        fi
-        
-        log_success "Phone setup completed."
-        ;;
-        
-    audit)
-        log_step "Running Security Audit"
-        run_script "$PROJECT_DIR/security/audit.sh"
-        ;;
-        
-    doctor)
-        log_step "Running System Doctor"
-        run_script "$PROJECT_DIR/security/doctor.sh"
-        ;;
-        
-    status)
-        log_step "Checking System Status"
-        echo -e "${BOLD}--- Tailscale Status ---${RESET}"
-        if check_command tailscale; then tailscale status || log_warn "Tailscale not running"; else log_warn "Tailscale not installed"; fi
-        
-        echo -e "\n${BOLD}--- SSH Status ---${RESET}"
-        if systemctl --version >/dev/null 2>&1; then systemctl status sshd.service --no-pager || systemctl status ssh.service --no-pager || log_warn "SSHD not running"; else log_warn "systemctl not found, cannot check SSHD status"; fi
-        
-        echo -e "\n${BOLD}--- Firewall Status ---${RESET}"
-        if check_command ufw; then ufw status || log_warn "UFW not running/root required"; else log_warn "UFW not installed"; fi
-        
-        echo -e "\n${BOLD}--- Fail2Ban Status ---${RESET}"
-        if check_command fail2ban-client; then fail2ban-client status || log_warn "Fail2Ban not running/root required"; else log_warn "Fail2Ban not installed"; fi
-        ;;
-        
-    revoke)
-        log_step "Revoking Access"
-        run_script "$PROJECT_DIR/security/revoke-access.sh"
-        ;;
-        
-    *)
-        log_error "Unknown command: $COMMAND"
-        show_help
-        exit 1
+    audit|doctor|status|revoke)
+        log_error "Command '$COMMAND' is implemented in their respective scripts, but not fully hooked up in this scaffold yet."
         ;;
 esac

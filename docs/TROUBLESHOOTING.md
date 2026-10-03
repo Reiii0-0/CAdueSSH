@@ -1,81 +1,64 @@
-# 🔧 Troubleshooting Guide
+# Troubleshooting Guide
 
-Berikut adalah panduan penyelesaian masalah yang sering ditemui saat menggunakan CAdueSSH.
+## Connection refused
+**Symptoms:** `ssh: connect to host ... port 22: Connection refused`
+**Cause:** SSH daemon is not running, or UFW is blocking the connection.
+**Diagnostic Commands:**
+- `sudo systemctl status ssh`
+- `sudo ufw status verbose`
+**Solution:** Ensure SSH is running and UFW allows traffic on the Tailscale interface.
 
-## ❌ Connection Refused
-**Gejala:** `ssh: connect to host 100.x.y.z port 22: Connection refused`
-**Penyebab:** 
-1. SSH daemon (sshd) tidak berjalan di laptop.
-2. Tailscale tidak aktif di laptop.
-3. Firewall (UFW) menolak koneksi (aturan terblokir atau salah).
-**Solusi:**
-1. Di laptop, pastikan Tailscale jalan dengan perintah `tailscale status`.
-2. Pastikan sshd jalan: `sudo systemctl status sshd`.
-3. Cek rule UFW: `sudo ufw status`. Pastikan ada aturan yang mengizinkan port 22 dari subnet/IP Tailscale Anda.
-**Perintah Diagnostik (Laptop):**
-```bash
-sudo ss -tlpn | grep sshd
-tailscale status
-```
-**Perintah Diagnostik (Termux):**
-```bash
-tailscale ping 100.x.y.z
-```
+## Permission denied (publickey)
+**Symptoms:** `Permission denied (publickey).`
+**Cause:** The server does not recognize your public key.
+**Diagnostic Commands:**
+- `ssh -v user@host`
+**Solution:** Ensure your public key is added to `~/.ssh/authorized_keys` on the server.
 
-## 🚫 Permission Denied (publickey)
-**Gejala:** `rei@100.x.y.z: Permission denied (publickey).`
-**Penyebab:**
-1. Public key Ed25519 dari HP (Termux) belum dimasukkan ke dalam `~/.ssh/authorized_keys` di laptop.
-2. Hak akses file (permissions) di direktori `~/.ssh` laptop terlalu terbuka.
-**Solusi:**
-1. Copy seluruh isi `~/.ssh/id_ed25519.pub` dari HP, kemudian *append* ke file `~/.ssh/authorized_keys` di laptop Anda.
-2. Perbaiki permission di laptop:
-```bash
-chmod 700 ~/.ssh
-chmod 600 ~/.ssh/authorized_keys
-```
+## Host key verification failed
+**Symptoms:** `WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!`
+**Cause:** The server's host key changed, or a MITM attack is underway.
+**Diagnostic Commands:** N/A
+**Solution:** In CAdueSSH, this usually means the CA configuration is missing or incorrect. If using custom ports/aliases, ensure `HostKeyAlias` is configured correctly in `~/.ssh/config`.
 
-## ⚠️ Host Key Verification Failed
-**Gejala:**
-```text
-@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
-@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-```
-**Penyebab:**
-1. Laptop telah di-install ulang sehingga host key OpenSSH berubah.
-2. **Kemungkinan Serangan MITM** (Seseorang sedang mencoba membajak koneksi Anda).
-3. Host Certificate yang di-sign oleh CA di laptop sudah kadaluarsa (expired) atau file CA di HP salah.
-**Solusi:**
-- Jika Anda **baru saja menginstall ulang OS**, Anda perlu men-sign ulang host key baru dengan perintah `setup.sh sign`.
-- Cek file `~/.ssh/known_hosts` di Termux. Pastikan deklarasi `@cert-authority` menunjuk ke kunci publik CA yang valid.
+## Tailscale not connecting
+**Symptoms:** Cannot ping the server's Tailscale IP.
+**Cause:** Tailscale daemon stopped, or device is logged out.
+**Diagnostic Commands:**
+- `tailscale status`
+**Solution:** Run `sudo tailscale up` and re-authenticate.
 
-## 🐢 SSH Terasa Lambat / Laggy
-**Gejala:** Saat mengetik di Termux, ada jeda beberapa milidetik atau detik sebelum muncul di layar.
-**Penyebab:** Koneksi Tailscale Anda melewati **DERP Relay Server**, bukan direct Peer-to-Peer connection. Hal ini biasanya terjadi karena aturan NAT yang terlalu ketat (Symmetric NAT) di jaringan rumah (laptop) atau seluler.
-**Solusi:**
-- Cek status di laptop: `tailscale status`. Jika ada tulisan "relay", berarti jalur tidak langsung.
-- Aktifkan fitur **UPnP** di router rumah, atau lakukan port forwarding manual untuk port UDP 41641 ke IP lokal laptop.
+## Tailscale SSH conflict
+**Symptoms:** SSH connection behaves strangely; Tailscale intercepts SSH.
+**Cause:** Tailscale SSH is enabled, conflicting with system SSHD.
+**Diagnostic Commands:**
+- `tailscale status`
+**Solution:** Run `sudo tailscale up --ssh=false`.
 
-## 🔒 Terkunci oleh Fail2Ban
-**Gejala:** Anda tidak bisa terhubung sama sekali (Connection Timeout), dan gagal ping setelah beberapa kali salah otentikasi.
-**Penyebab:** Anda gagal login lebih dari 3 kali. Akibatnya, IP Tailscale HP Anda (100.x.x.x) di-ban secara otomatis di firewall via Fail2Ban.
-**Solusi:**
-Akses laptop secara fisik (atau via terminal lokal), lalu eksekusi:
-```bash
-sudo fail2ban-client set sshd unbanip <IP_Tailscale_HP>
-```
+## SSH slow/laggy
+**Symptoms:** Noticeable latency typing in the terminal.
+**Cause:** Poor connection routing (relay instead of direct).
+**Diagnostic Commands:**
+- `tailscale ping <hostname>`
+**Solution:** Check Tailscale NAT traversal status.
 
-## 🌐 DNS Not Resolving (Di Laptop)
-**Gejala:** Saat menjalankan `ping google.com` atau `sudo pacman -Syu`, muncul error "Temporary failure in name resolution".
-**Penyebab:** Konfigurasi DNS-over-TLS (DoT) di `systemd-resolved` terblokir oleh ISP, atau Anda sedang terhubung ke WiFi publik yang mengharuskan login *captive portal*.
-**Solusi:**
-1. Buka konfigurasi: `sudo nano /etc/systemd/resolved.conf`
-2. Ubah sementara `DNSOverTLS=yes` menjadi `DNSOverTLS=opportunistic` atau `no`.
-3. Restart service: `sudo systemctl restart systemd-resolved`.
+## Fail2Ban locked me out
+**Symptoms:** Connection times out immediately, but Tailscale is up.
+**Cause:** You failed authentication too many times.
+**Diagnostic Commands:**
+- `sudo fail2ban-client status sshd` (run via console/local access)
+**Solution:** Unban IP: `sudo fail2ban-client set sshd unbanip <your-ip>`.
 
-## 🎫 Certificate Errors
-**Gejala:** `Certificate invalid: name is not a listed principal`
-**Penyebab:** Host certificate dibuat dengan nama principal yang salah, atau Anda memanggil SSH dengan IP/Hostname yang tidak sesuai dengan principal di dalam sertifikat host CA.
-**Solusi:**
-Buat ulang host certificate. Pastikan nama principal cocok dengan IP Tailscale atau hostname laptop Anda.
+## DNS not resolving
+**Symptoms:** Cannot resolve internet hostnames on the server.
+**Cause:** DoT configuration failed or upstream DNS is unreachable.
+**Diagnostic Commands:**
+- `resolvectl status`
+**Solution:** Check `/etc/systemd/resolved.conf`.
+
+## Certificate errors
+**Symptoms:** `Certificate invalid.`
+**Cause:** The SSH CA certificate expired or was not signed correctly.
+**Diagnostic Commands:**
+- `ssh-keygen -L -f /etc/ssh/ssh_host_rsa_key-cert.pub`
+**Solution:** Regenerate and sign the host keys.

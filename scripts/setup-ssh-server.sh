@@ -1,66 +1,103 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# setup-ssh-server.sh
+# Sets up and hardens the OpenSSH server
 
-# Source common functions
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "${SCRIPT_DIR}/common.sh"
+source "$(dirname "$0")/common.sh"
+load_config
 
-log_step "Starting SSH server setup and hardening"
+KEYS_ONLY=false
+DEPLOY_CONFIG=false
+
+for arg in "$@"; do
+    case $arg in
+        --keys-only)
+            KEYS_ONLY=true
+            ;;
+        --deploy-config)
+            DEPLOY_CONFIG=true
+            ;;
+    esac
+done
 
 require_root
 
-# 1. Generate SSH host keys if not exist
+log_step "Checking OpenSSH server installation"
+if ! command -v sshd >/dev/null; then
+    log_info "OpenSSH server not found, installing..."
+    if is_arch; then
+        pkg_install openssh
+    elif is_debian; then
+        pkg_install openssh-server
+    elif is_fedora; then
+        pkg_install openssh-server
+    else
+        log_error "Unsupported OS for automatic OpenSSH installation"
+        exit 1
+    fi
+fi
+
+log_step "Generating Ed25519 host key if not exists"
 if [[ ! -f /etc/ssh/ssh_host_ed25519_key ]]; then
     log_info "Generating Ed25519 host key..."
-    ssh-keygen -t ed25519 -f /etc/ssh/ssh_host_ed25519_key -N ''
-    log_success "Ed25519 host key generated."
+    ssh-keygen -t ed25519 -f /etc/ssh/ssh_host_ed25519_key -N "" -q
+    log_success "Host key generated"
 else
-    log_info "Ed25519 host key already exists."
+    log_info "Ed25519 host key already exists"
 fi
 
-# 2. Backup existing sshd_config
-if [[ -f /etc/ssh/sshd_config ]]; then
+if $KEYS_ONLY; then
+    log_success "Host keys generated (--keys-only specified, exiting)"
+    exit 0
+fi
+
+if $DEPLOY_CONFIG; then
+    log_step "Deploying hardened SSH configuration"
+    
+    TEMPLATE_PATH="$(dirname "$0")/../configs/sshd_config.hardened"
+    if [[ ! -f "$TEMPLATE_PATH" ]]; then
+        log_error "Template $TEMPLATE_PATH not found"
+        exit 1
+    fi
+
+    SFTP_PATH=$(get_sftp_path)
+    
+    # Backup current config
     safe_backup /etc/ssh/sshd_config
+    
+    # Generate new config from template
+    sed -e "s|{{SSH_SERVER_USER}}|$SSH_SERVER_USER|g" \
+        -e "s|{{SFTP_PATH}}|$SFTP_PATH|g" \
+        "$TEMPLATE_PATH" > /etc/ssh/sshd_config
+        
+    # Check if CA certificates exist, if so add them
+    if [[ -f /etc/ssh/ssh_host_ed25519_key-cert.pub ]]; then
+        log_info "CA host certificate found, enabling in sshd_config"
+        echo -e "\n# CA Configuration" >> /etc/ssh/sshd_config
+        echo "HostCertificate /etc/ssh/ssh_host_ed25519_key-cert.pub" >> /etc/ssh/sshd_config
+    fi
+    
+    if [[ -f /etc/ssh/ca_user_key.pub ]]; then
+        log_info "CA user public key found, enabling in sshd_config"
+        echo "TrustedUserCAKeys /etc/ssh/ca_user_key.pub" >> /etc/ssh/sshd_config
+    fi
+    
+    # Set proper port if different from default
+    if [[ -n "$SSH_SERVER_PORT" ]] && [[ "$SSH_SERVER_PORT" != "22" ]]; then
+        sed -i "s/^Port 22$/Port $SSH_SERVER_PORT/" /etc/ssh/sshd_config
+    fi
+
+    log_step "Validating SSH configuration"
+    if sshd -t; then
+        log_success "SSH configuration is valid"
+    else
+        log_error "SSH configuration test failed!"
+        exit 1
+    fi
+
+    SSH_SERVICE=$(get_ssh_service_name)
+    log_step "Restarting $SSH_SERVICE service"
+    systemctl restart "$SSH_SERVICE"
+    systemctl enable "$SSH_SERVICE"
+    
+    log_success "OpenSSH server setup complete"
 fi
-
-# 3. Deploy hardened sshd_config from configs/sshd_config.hardened
-CONFIG_SRC="${SCRIPT_DIR}/../configs/sshd_config.hardened"
-if [[ -f "${CONFIG_SRC}" ]]; then
-    log_info "Deploying hardened sshd_config..."
-    cp "${CONFIG_SRC}" /etc/ssh/sshd_config
-    chmod 644 /etc/ssh/sshd_config
-    log_success "Hardened sshd_config deployed."
-else
-    log_error "Hardened sshd_config not found at ${CONFIG_SRC}"
-    exit 1
-fi
-
-# 4. Create sshd_config.d drop-in for custom settings
-mkdir -p /etc/ssh/sshd_config.d
-chmod 755 /etc/ssh/sshd_config.d
-log_info "Created /etc/ssh/sshd_config.d drop-in directory."
-
-# 5. Validate config with sshd -t
-log_info "Validating sshd configuration..."
-if sshd -t; then
-    log_success "sshd configuration is valid."
-else
-    log_error "sshd configuration is invalid!"
-    exit 1
-fi
-
-# 6. Enable and start sshd service
-log_info "Enabling and starting sshd service..."
-systemctl enable sshd.service
-systemctl restart sshd.service
-log_success "sshd service restarted."
-
-# 7. Verify sshd is running and listening
-if systemctl is-active --quiet sshd.service; then
-    log_success "sshd is running and active."
-else
-    log_error "sshd failed to start."
-    exit 1
-fi
-
-log_step "SSH server setup completed successfully."
