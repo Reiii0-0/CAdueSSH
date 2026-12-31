@@ -6,9 +6,12 @@
 
 VERSION="2.1.0"
 
+SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
+
 # Source libraries
-source "$(dirname "$0")/scripts/common.sh"
-source "$(dirname "$0")/scripts/detect-env.sh"
+source "${SCRIPT_DIR}/scripts/common.sh"
+source "${SCRIPT_DIR}/scripts/detect-env.sh"
 
 show_help() {
     echo -e "${CYAN}${BOLD}"

@@ -60,5 +60,5 @@
 **Symptoms:** `Certificate invalid.`
 **Cause:** The SSH CA certificate expired or was not signed correctly.
 **Diagnostic Commands:**
-- `ssh-keygen -L -f /etc/ssh/ssh_host_rsa_key-cert.pub`
+- `ssh-keygen -L -f /etc/ssh/ssh_host_ed25519_key-cert.pub`
 **Solution:** Regenerate and sign the host keys.

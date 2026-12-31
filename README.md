@@ -67,7 +67,7 @@ Traditional SSH relies on Trust On First Use (TOFU), leaving the initial connect
 | `bash setup.sh gui` | Launches the zero-dependency localhost (`127.0.0.1`) control panel |
 | `bash setup.sh --help` | Displays help information |
 
-For bidirectional **Laptop ↔ Ephemeral AI VM (Muse)** setup, see [docs/PEER-MUSE.md](docs/PEER-MUSE.md).
+For bidirectional laptop and ephemeral AI VM (Muse) setup, read [docs/PEER-MUSE.md](docs/PEER-MUSE.md). For every command and global terminal usage, read [docs/USAGE.md](docs/USAGE.md).
 
 ## Daily Usage
 Once setup is complete, you can connect normally via SSH using your device's Tailscale IP or hostname:
