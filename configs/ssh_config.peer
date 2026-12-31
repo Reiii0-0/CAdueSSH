@@ -1,0 +1,31 @@
+# BEGIN CADUESSH PEER {{PEER_ALIAS}}
+Host {{PEER_ALIAS}}
+    HostName {{PEER_IP}}
+    HostKeyAlias {{PEER_ALIAS}}
+    User {{PEER_USER}}
+    Port {{PEER_PORT}}
+
+    # Mutual CA + short-lived user certificate auth
+    IdentityFile {{PEER_IDENTITY_FILE}}
+    CertificateFile {{PEER_CERT_FILE}}
+    IdentitiesOnly yes
+    PreferredAuthentications publickey
+
+    # Anti-MITM: scoped @cert-authority verification only
+    StrictHostKeyChecking yes
+    UserKnownHostsFile {{PEER_KNOWN_HOSTS}}
+    HashKnownHosts yes
+
+    # Keepalive & hardening
+    ServerAliveInterval 30
+    ServerAliveCountMax 4
+    ConnectTimeout 10
+    ForwardAgent no
+    ForwardX11 no
+
+    # Modern Cryptography
+    KexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org
+    Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com
+    MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
+    HostKeyAlgorithms ssh-ed25519-cert-v01@openssh.com
+# END CADUESSH PEER {{PEER_ALIAS}}

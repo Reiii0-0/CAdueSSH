@@ -59,7 +59,15 @@ Traditional SSH relies on Trust On First Use (TOFU), leaving the initial connect
 | :--- | :--- |
 | `bash setup.sh server` | Installs and configures CAdueSSH in Server mode |
 | `bash setup.sh client` | Installs and configures CAdueSSH in Client mode |
+| `bash setup.sh peer-ca init` | Initializes the master SSH CA (passphrase-protected by default) |
+| `bash setup.sh peer-laptop` | Sets up laptop side for 2-way mutual CA + restricted agent user |
+| `bash setup.sh peer-vm init` | Sets up ephemeral VM side inside persistent `$HOME/.caduessh/` |
+| `bash setup.sh approve` | Mints a short-lived user certificate (Factor 2 session grant) |
+| `sudo bash setup.sh end-session` | Revokes cert(s), terminates laptop agent sessions & stops VM `sshd` |
+| `bash setup.sh gui` | Launches the zero-dependency localhost (`127.0.0.1`) control panel |
 | `bash setup.sh --help` | Displays help information |
+
+For bidirectional **Laptop ↔ Ephemeral AI VM (Muse)** setup, see [docs/PEER-MUSE.md](docs/PEER-MUSE.md).
 
 ## Daily Usage
 Once setup is complete, you can connect normally via SSH using your device's Tailscale IP or hostname:

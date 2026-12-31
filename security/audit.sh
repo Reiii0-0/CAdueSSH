@@ -41,12 +41,23 @@ else
     SCORE=$((SCORE-3))
 fi
 
-# Check CA key
-if [[ -f "/etc/ssh/ca_host_key.pub" ]]; then
-    echo "[PASS] CA Host Key deployed"
+# Check CA user key and signed host certificate
+if [[ -f "/etc/ssh/ca_user_key.pub" && -f "/etc/ssh/ssh_host_ed25519_key-cert.pub" ]]; then
+    echo "[PASS] CA user public key and signed host certificate deployed"
 else
-    echo "[FAIL] CA Host Key missing"
+    echo "[FAIL] CA user key (/etc/ssh/ca_user_key.pub) or host cert (/etc/ssh/ssh_host_ed25519_key-cert.pub) missing"
     SCORE=$((SCORE-2))
+fi
+
+# Optional bidirectional peer hardening check
+if [[ -f "/etc/ssh/sshd_config.d/60-caduessh-peer.conf" ]]; then
+    if grep -q "AuthorizedKeysFile none" /etc/ssh/sshd_config.d/60-caduessh-peer.conf \
+        && [[ -f "/etc/ssh/ca/revoked_keys" ]]; then
+        echo "[PASS] Peer agent cert-only enforcement and KRL active"
+    else
+        echo "[WARN] Peer drop-in present but missing AuthorizedKeysFile none or KRL"
+        SCORE=$((SCORE-1))
+    fi
 fi
 
 echo "----------------------------------------"
@@ -56,3 +67,4 @@ if [[ $SCORE -ge 8 ]]; then
 else
     log_warn "Security posture needs IMPROVEMENT. Run security/doctor.sh"
 fi
+

@@ -23,12 +23,20 @@ show_help() {
     echo -e "\n${BOLD}Commands:${RESET}"
     echo "  server      Set up this device as a server (aliases: laptop, host)"
     echo "  client      Set up this device as a client (alias: phone)"
+    echo "  peer-ca     Manage master SSH CA (init, export-pub, list, inspect)"
+    echo "  peer-laptop Set up laptop side of 2-way mutual CA + restricted agent user"
+    echo "  peer-vm     Set up ephemeral VM side in persistent \$HOME/.caduessh/"
+    echo "  sign-host   Sign a peer host public key with the master CA"
+    echo "  approve     Approve a short-lived user cert (Factor 2 session grant)"
+    echo "  end-session Revoke cert(s) & stop active session on both sides"
+    echo "  certs       List issued certificates from the CA audit log"
+    echo "  gui         Launch the local-only CAdueSSH web control panel"
     echo "  wizard      Run the interactive configuration wizard"
     echo "  connect     Quick connect to the server using config values"
     echo "  audit       Run security audit on the SSH configuration"
     echo "  doctor      Check system dependencies and configuration"
     echo "  status      Show current service status"
-    echo "  revoke      Revoke a client certificate"
+    echo "  revoke      Revoke a peer cert/key via KRL (or emergency wipe with no args)"
     echo -e "\n${BOLD}Options:${RESET}"
     echo "  -y, --yes      Skip confirmations"
     echo "  -h, --help     Show this help message"
@@ -41,12 +49,25 @@ show_help() {
 COMMAND=""
 DRY_RUN=0
 VERBOSE=0
+EXTRA_ARGS=()
+
+# Peer subcommands accept arbitrary passthrough flags directly
+if [[ $# -gt 0 ]]; then
+    case "$1" in
+        peer-ca|peer-laptop|peer-vm|sign-host|approve|end-session|certs|gui|revoke)
+            COMMAND="$1"
+            shift
+            EXTRA_ARGS=("$@")
+            set --
+            ;;
+    esac
+fi
 
 while [[ $# -gt 0 ]]; do
     case $1 in
         server|laptop|host) COMMAND="server"; shift ;;
         client|phone) COMMAND="client"; shift ;;
-        wizard|audit|doctor|status|revoke|connect) COMMAND="$1"; shift ;;
+        wizard|audit|doctor|status|connect) COMMAND="$1"; shift ;;
         -y|--yes) AUTO_YES=1; shift ;;
         -h|--help) show_help; exit 0 ;;
         -v|--version) echo "CAdueSSH v${VERSION}"; exit 0 ;;
@@ -126,6 +147,34 @@ case $COMMAND in
         
         log_success "Client setup completed successfully!"
         ;;
+    peer-ca)
+        run_script "scripts/peer-ca.sh" "${EXTRA_ARGS[@]}"
+        ;;
+    peer-laptop)
+        run_script "scripts/setup-peer-laptop.sh" "${EXTRA_ARGS[@]}"
+        ;;
+    peer-vm)
+        run_script "scripts/setup-peer-vm.sh" "${EXTRA_ARGS[@]}"
+        ;;
+    sign-host)
+        run_script "scripts/peer-ca.sh" sign-host "${EXTRA_ARGS[@]}"
+        ;;
+    approve)
+        run_script "scripts/peer-ca.sh" approve "${EXTRA_ARGS[@]}"
+        ;;
+    end-session)
+        run_script "scripts/end-session.sh" "${EXTRA_ARGS[@]}"
+        ;;
+    certs)
+        run_script "scripts/peer-ca.sh" list "${EXTRA_ARGS[@]}"
+        ;;
+    gui)
+        if ! command -v python3 >/dev/null 2>&1; then
+            log_error "python3 is required to run the CAdueSSH local GUI."
+            exit 1
+        fi
+        exec python3 "${PROJECT_DIR}/gui/app.py" "${EXTRA_ARGS[@]}"
+        ;;
     connect)
         load_config
         if [[ -z "$SSH_SERVER_IP" || -z "$SSH_SERVER_USER" ]]; then
@@ -135,7 +184,21 @@ case $COMMAND in
         log_info "Connecting to ${SSH_SERVER_USER}@${SSH_SERVER_IP}..."
         ssh -p "${SSH_SERVER_PORT:-22}" "${SSH_SERVER_USER}@${SSH_SERVER_IP}"
         ;;
-    audit|doctor|status|revoke)
-        log_error "Command '$COMMAND' is implemented in their respective scripts, but not fully hooked up in this scaffold yet."
+    audit)
+        run_script "security/audit.sh"
+        ;;
+    doctor)
+        run_script "security/doctor.sh"
+        ;;
+    status)
+        run_script "utils/health-check.sh"
+        ;;
+    revoke)
+        if [[ ${#EXTRA_ARGS[@]} -gt 0 ]]; then
+            run_script "scripts/peer-ca.sh" revoke "${EXTRA_ARGS[@]}"
+        else
+            run_script "security/revoke-access.sh"
+        fi
         ;;
 esac
+

@@ -1,0 +1,23 @@
+# CAdueSSH — Restricted Peer Agent Match Block (Laptop side)
+# Deployed to: /etc/ssh/sshd_config.d/60-caduessh-peer.conf
+# Enforces short-lived CA-signed user certificates ONLY (no static authorized_keys).
+
+Match User {{PEER_AGENT_USER}}
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    PubkeyAuthentication yes
+    AuthenticationMethods publickey
+    AuthorizedKeysFile none
+    TrustedUserCAKeys /etc/ssh/ca_user_key.pub
+    AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
+    RevokedKeys /etc/ssh/ca/revoked_keys
+    AllowAgentForwarding no
+    AllowTcpForwarding no
+    X11Forwarding no
+    PermitTunnel no
+    GatewayPorts no
+    PermitUserEnvironment no
+    MaxAuthTries 2
+    MaxSessions 2
+    ClientAliveInterval 180
+    ClientAliveCountMax 2

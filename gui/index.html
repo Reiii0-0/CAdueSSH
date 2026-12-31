@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="caduessh-token" content="__CADUESSH_TOKEN__">
+<title>CAdueSSH Control Panel</title>
+<style>
+  :root {
+    --bg: #0b0e13;
+    --panel: #121720;
+    --panel-2: #171d29;
+    --border: #252f40;
+    --text: #e6edf3;
+    --muted: #8b98ac;
+    --accent: #38bdf8;
+    --green: #22c55e;
+    --amber: #f59e0b;
+    --red: #ef4444;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand h1 { margin: 0; font-size: 18px; letter-spacing: -0.02em; }
+  .badge {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+  .badge.ok { color: var(--green); border-color: rgba(34,197,94,.4); background: rgba(34,197,94,.08); }
+  .badge.warn { color: var(--amber); border-color: rgba(245,158,11,.4); background: rgba(245,158,11,.08); }
+  .badge.bad { color: var(--red); border-color: rgba(239,68,68,.4); background: rgba(239,68,68,.08); }
+  main { max-width: 1080px; margin: 0 auto; padding: 20px 24px 48px; }
+  nav { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
+  nav button {
+    background: var(--panel);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    padding: 8px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  nav button.active {
+    background: var(--panel-2);
+    color: var(--text);
+    border-color: var(--accent);
+  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  .card h2 { margin: 0 0 12px; font-size: 14px; color: var(--text); }
+  .kpi-label { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  .kpi-val { font-family: var(--mono); font-size: 15px; font-weight: 600; }
+  .tab { display: none; }
+  .tab.active { display: block; }
+  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  input, select, textarea {
+    width: 100%;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 9px 11px;
+    font-size: 13px;
+    font-family: var(--sans);
+  }
+  textarea { font-family: var(--mono); font-size: 12px; resize: vertical; min-height: 76px; }
+  .field { margin-bottom: 12px; }
+  .checkbox-row { display: flex; align-items: center; gap: 8px; margin: 8px 0 14px; color: var(--muted); font-size: 13px; }
+  .checkbox-row input { width: auto; }
+  .btn {
+    background: var(--accent);
+    color: #06131d;
+    border: none;
+    border-radius: 7px;
+    padding: 9px 16px;
+    font-weight: 600;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .btn.secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+  .btn.danger { background: var(--red); color: #fff; }
+  .btn.sm { padding: 5px 10px; font-size: 12px; }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  pre {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 10px 12px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    margin: 8px 0 0;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 500; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; }
+  td.mono { font-family: var(--mono); font-size: 12px; }
+  .msg { padding: 10px 12px; border-radius: 7px; margin-top: 12px; font-size: 12.5px; white-space: pre-wrap; }
+  .msg.ok { border: 1px solid rgba(34,197,94,.4); background: rgba(34,197,94,.08); color: #bbf7d0; }
+  .msg.err { border: 1px solid rgba(239,68,68,.4); background: rgba(239,68,68,.08); color: #fecaca; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .empty { color: var(--muted); font-style: italic; padding: 10px 0; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>CAdueSSH</h1>
+    <span class="badge">Localhost Only</span>
+    <span id="hdr-ca" class="badge">CA ...</span>
+  </div>
+  <div class="btn-row">
+    <button class="btn secondary sm" onclick="loadStatus()">Refresh</button>
+    <button class="btn danger sm" onclick="switchTab('certs')">End Session</button>
+  </div>
+</header>
+
+<main>
+  <nav>
+    <button class="active" data-tab="overview" onclick="switchTab('overview')">Overview</button>
+    <button data-tab="approve" onclick="switchTab('approve')">Approve Session (2FA)</button>
+    <button data-tab="host" onclick="switchTab('host')">Host Cert &amp; Trust</button>
+    <button data-tab="certs" onclick="switchTab('certs')">Certs &amp; End Session</button>
+  </nav>
+
+  <!-- OVERVIEW -->
+  <section id="tab-overview" class="tab active">
+    <div class="grid">
+      <div class="card">
+        <div class="kpi-label">Host</div>
+        <div id="kpi-host" class="kpi-val">-</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Tailscale IP</div>
+        <div id="kpi-ts" class="kpi-val">-</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">SSH Daemon</div>
+        <div id="kpi-sshd" class="kpi-val">-</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Issued Certs</div>
+        <div id="kpi-certs" class="kpi-val">0</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Tailscale Peers</h2>
+      <div id="peers-box" class="empty">Loading...</div>
+    </div>
+
+    <div class="card">
+      <h2>Master CA Posture</h2>
+      <div id="ca-posture" class="muted">Loading...</div>
+      <p class="muted" style="margin:10px 0 0">Private CA keys stay strictly on this laptop and are never read by or exposed to this GUI.</p>
+    </div>
+  </section>
+
+  <!-- APPROVE -->
+  <section id="tab-approve" class="tab">
+    <div class="card">
+      <h2>Approve Short-Lived Session Certificate (Factor 2)</h2>
+      <form id="form-approve" onsubmit="submitApprove(event)">
+        <div class="row">
+          <div class="field">
+            <label>Role</label>
+            <select id="ap-role" onchange="onRoleChange()">
+              <option value="agent">agent (VM → Laptop, default 2h)</option>
+              <option value="operator">operator (Laptop → VM, default 8h)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Principal (allowed username)</label>
+            <input id="ap-principal" required placeholder="muse-agent">
+          </div>
+          <div class="field">
+            <label>TTL (validity)</label>
+            <input id="ap-ttl" required value="2h" placeholder="2h">
+          </div>
+          <div class="field">
+            <label>Source Tailscale IP (recommended)</label>
+            <input id="ap-ip" placeholder="100.x.y.z">
+          </div>
+        </div>
+        <div class="field">
+          <label>Peer Public Key (*.pub only)</label>
+          <textarea id="ap-pubkey" required placeholder="ssh-ed25519 AAAA... muse-vm-agent"></textarea>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label>Force Command (optional)</label>
+            <input id="ap-force" placeholder="/usr/local/bin/muse-env-read">
+          </div>
+          <div class="field">
+            <label>CA User Key Passphrase (if encrypted)</label>
+            <input id="ap-pass" type="password" autocomplete="off" placeholder="Leave blank if using ssh-agent or unencrypted">
+          </div>
+        </div>
+        <label class="checkbox-row">
+          <input id="ap-nopty" type="checkbox">
+          Disable PTY (--no-pty) for command/SFTP-only session
+        </label>
+        <button type="submit" class="btn">Approve &amp; Mint Certificate</button>
+      </form>
+      <div id="ap-result"></div>
+    </div>
+  </section>
+
+  <!-- HOST CERT & TRUST -->
+  <section id="tab-host" class="tab">
+    <div class="card">
+      <h2>Sign Peer Host Key (Anti-MITM)</h2>
+      <form id="form-host" onsubmit="submitHost(event)">
+        <div class="row">
+          <div class="field">
+            <label>Peer Hostname / HostKeyAlias</label>
+            <input id="hs-host" required placeholder="muse-vm">
+          </div>
+          <div class="field">
+            <label>Peer Tailscale IP</label>
+            <input id="hs-ip" placeholder="100.x.y.z">
+          </div>
+          <div class="field">
+            <label>Validity TTL</label>
+            <input id="hs-ttl" required value="90d">
+          </div>
+        </div>
+        <div class="field">
+          <label>Peer Host Public Key (ssh_host_ed25519_key.pub)</label>
+          <textarea id="hs-pubkey" required placeholder="ssh-ed25519 AAAA... muse-vm-host"></textarea>
+        </div>
+        <div class="field">
+          <label>CA Host Key Passphrase (if encrypted)</label>
+          <input id="hs-pass" type="password" autocomplete="off" placeholder="Leave blank if using ssh-agent or unencrypted">
+        </div>
+        <button type="submit" class="btn">Sign Host Certificate</button>
+      </form>
+      <div id="hs-result"></div>
+    </div>
+
+    <div class="card">
+      <h2>Public-Only CA Bundle (safe to copy to peer VM)</h2>
+      <div class="field">
+        <label>ca_host_key.pub</label>
+        <pre id="pub-host">-</pre>
+        <button class="btn secondary sm" style="margin-top:6px" onclick="copyText(document.getElementById('pub-host').textContent)">Copy Host CA Pub</button>
+      </div>
+      <div class="field" style="margin-top:14px">
+        <label>ca_user_key.pub</label>
+        <pre id="pub-user">-</pre>
+        <button class="btn secondary sm" style="margin-top:6px" onclick="copyText(document.getElementById('pub-user').textContent)">Copy User CA Pub</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- CERTS & END SESSION -->
+  <section id="tab-certs" class="tab">
+    <div class="card">
+      <h2>End Active Session (Both Sides)</h2>
+      <div class="row">
+        <div class="field">
+          <label>Cert Serial(s) to revoke (comma-separated)</label>
+          <input id="es-serials" placeholder="e.g. 2,3">
+        </div>
+        <div class="field">
+          <label>Laptop Agent User</label>
+          <input id="es-agent" value="muse-agent">
+        </div>
+        <div class="field">
+          <label>VM SSH Host Alias</label>
+          <input id="es-vm" value="muse-vm">
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn danger" onclick="runEndSession()">Revoke &amp; End Session</button>
+        <span class="muted">Revokes serial in KRL, terminates laptop agent sessions (if root), syncs KRL to VM &amp; stops VM sshd.</span>
+      </div>
+      <div id="es-result"></div>
+    </div>
+
+    <div class="card">
+      <h2>Issued Certificates (Audit Log)</h2>
+      <div id="certs-box" class="empty">No certificates issued yet.</div>
+    </div>
+
+    <div class="card">
+      <h2>Session Termination History</h2>
+      <div id="sessions-box" class="empty">No terminated sessions yet.</div>
+    </div>
+  </section>
+</main>
+
+<script>
+const TOKEN = document.querySelector('meta[name="caduessh-token"]').content;
+let STATUS = null;
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('nav button').forEach(el => el.classList.toggle('active', el.dataset.tab === name));
+  document.getElementById('tab-' + name).classList.add('active');
+}
+
+async function api(path, body = null) {
+  const opts = { method: body ? 'POST' : 'GET', headers: { 'X-CAdueSSH-Token': TOKEN } };
+  if (body) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, opts);
+  const data = await res.json();
+  if (!res.ok || !data.ok) throw new Error(data.error || data.output || 'Request failed');
+  return data;
+}
+
+function copyText(txt) {
+  navigator.clipboard?.writeText(txt).catch(() => {});
+}
+
+function onRoleChange() {
+  if (!STATUS) return;
+  const role = document.getElementById('ap-role').value;
+  if (role === 'agent') {
+    document.getElementById('ap-principal').value = STATUS.defaults.agent_principal || 'muse-agent';
+    document.getElementById('ap-ttl').value = STATUS.defaults.agent_ttl || '2h';
+  } else {
+    document.getElementById('ap-principal').value = STATUS.defaults.vm_user || '';
+    document.getElementById('ap-ttl').value = STATUS.defaults.operator_ttl || '8h';
+  }
+}
+
+async function loadStatus() {
+  try {
+    const s = await api('/api/status');
+    STATUS = s;
+    document.getElementById('kpi-host').textContent = s.system.hostname || '-';
+    document.getElementById('kpi-ts').textContent = s.system.tailscale.ip || 'Not connected';
+    document.getElementById('kpi-sshd').textContent = s.system.sshd;
+    document.getElementById('kpi-certs').textContent = s.certs.length;
+
+    const caBadge = document.getElementById('hdr-ca');
+    if (s.ca.initialized) {
+      const enc = s.ca.user_key_encrypted;
+      caBadge.textContent = enc ? 'CA Encrypted' : 'CA Ready (No Passphrase!)';
+      caBadge.className = 'badge ' + (enc ? 'ok' : 'warn');
+    } else {
+      caBadge.textContent = 'CA Missing';
+      caBadge.className = 'badge bad';
+    }
+
+    document.getElementById('ca-posture').innerHTML =
+      `Dir: <code>${esc(s.ca.dir)}</code> &nbsp;|&nbsp; ` +
+      `Host key encrypted: <strong>${s.ca.host_key_encrypted === null ? 'missing' : (s.ca.host_key_encrypted ? 'yes' : 'no')}</strong> &nbsp;|&nbsp; ` +
+      `User key encrypted: <strong>${s.ca.user_key_encrypted === null ? 'missing' : (s.ca.user_key_encrypted ? 'yes' : 'no')}</strong> &nbsp;|&nbsp; ` +
+      `KRL: <strong>${s.ca.krl_present ? 'present' : 'missing'}</strong> &nbsp;|&nbsp; ` +
+      `Running as root: <strong>${s.system.is_root ? 'yes' : 'no'}</strong>`;
+
+    document.getElementById('pub-host').textContent = s.ca.ca_host_pub || '(not generated)';
+    document.getElementById('pub-user').textContent = s.ca.ca_user_pub || '(not generated)';
+
+    if (!document.getElementById('ap-principal').value) onRoleChange();
+    if (!document.getElementById('ap-ip').value && s.defaults.vm_ip) document.getElementById('ap-ip').value = s.defaults.vm_ip;
+    if (!document.getElementById('hs-host').value) document.getElementById('hs-host').value = s.defaults.vm_host || 'muse-vm';
+    if (!document.getElementById('hs-ip').value && s.defaults.vm_ip) document.getElementById('hs-ip').value = s.defaults.vm_ip;
+    document.getElementById('es-agent').value = s.defaults.agent_user || 'muse-agent';
+    document.getElementById('es-vm').value = s.defaults.vm_host || 'muse-vm';
+
+    const peers = s.system.tailscale.peers || [];
+    document.getElementById('peers-box').innerHTML = peers.length ? `
+      <table><thead><tr><th>Hostname</th><th>Tailscale IP</th><th>OS</th><th>Status</th></tr></thead>
+      <tbody>${peers.map(p => `<tr>
+        <td>${esc(p.hostname)}</td>
+        <td class="mono">${esc(p.ip)}</td>
+        <td>${esc(p.os)}</td>
+        <td><span class="badge ${p.online ? 'ok' : 'warn'}">${p.online ? 'online' : 'offline'}</span></td>
+      </tr>`).join('')}</tbody></table>` : '<div class="empty">No peers found on Tailscale.</div>';
+
+    document.getElementById('certs-box').innerHTML = s.certs.length ? `
+      <table><thead><tr><th>Serial</th><th>Type</th><th>Role</th><th>Principal</th><th>Source</th><th>Issued (UTC)</th><th>Actions</th></tr></thead>
+      <tbody>${s.certs.map(c => `<tr>
+        <td class="mono">#${esc(c.serial)}</td>
+        <td>${esc(c.type)}</td>
+        <td>${esc(c.role)}</td>
+        <td class="mono">${esc(c.principal)}</td>
+        <td class="mono">${esc(c.source_ip)}</td>
+        <td class="mono">${esc(c.timestamp)}</td>
+        <td><button class="btn danger sm" onclick="quickEndSerial('${esc(c.serial)}')">End</button></td>
+      </tr>`).join('')}</tbody></table>` : '<div class="empty">No certificates issued yet.</div>';
+
+    document.getElementById('sessions-box').innerHTML = s.sessions.length ? `
+      <table><thead><tr><th>Timestamp</th><th>Serials</th><th>Agent</th><th>VM</th><th>Status</th><th>Detail</th></tr></thead>
+      <tbody>${s.sessions.map(x => `<tr>
+        <td class="mono">${esc(x.timestamp)}</td>
+        <td class="mono">${esc(x.serials)}</td>
+        <td class="mono">${esc(x.agent_user)}</td>
+        <td class="mono">${esc(x.vm_host)}</td>
+        <td><span class="badge ${x.status === 'ended' ? 'ok' : 'warn'}">${esc(x.status)}</span></td>
+        <td class="muted">${esc(x.note)}</td>
+      </tr>`).join('')}</tbody></table>` : '<div class="empty">No terminated sessions yet.</div>';
+  } catch (err) {
+    document.getElementById('ca-posture').textContent = 'Error loading status: ' + err.message;
+  }
+}
+
+async function submitApprove(e) {
+  e.preventDefault();
+  const box = document.getElementById('ap-result');
+  box.innerHTML = '<div class="muted" style="margin-top:10px">Signing...</div>';
+  try {
+    const res = await api('/api/approve', {
+      role: document.getElementById('ap-role').value,
+      principal: document.getElementById('ap-principal').value,
+      ttl: document.getElementById('ap-ttl').value,
+      source_ip: document.getElementById('ap-ip').value,
+      pubkey: document.getElementById('ap-pubkey').value,
+      force_command: document.getElementById('ap-force').value,
+      no_pty: document.getElementById('ap-nopty').checked,
+      passphrase: document.getElementById('ap-pass').value,
+    });
+    document.getElementById('ap-pass').value = '';
+    box.innerHTML = `<div class="msg ok">Approved serial #${esc(res.serial)}. Copy this certificate to the peer:</div>
+      <pre id="last-cert">${esc(res.cert)}</pre>
+      <button class="btn secondary sm" style="margin-top:6px" onclick="copyText(document.getElementById('last-cert').textContent)">Copy Certificate</button>
+      <pre>${esc(res.cert_info)}</pre>`;
+    loadStatus();
+  } catch (err) {
+    box.innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
+  }
+}
+
+async function submitHost(e) {
+  e.preventDefault();
+  const box = document.getElementById('hs-result');
+  box.innerHTML = '<div class="muted" style="margin-top:10px">Signing...</div>';
+  try {
+    const res = await api('/api/sign-host', {
+      hostname: document.getElementById('hs-host').value,
+      ip: document.getElementById('hs-ip').value,
+      ttl: document.getElementById('hs-ttl').value,
+      pubkey: document.getElementById('hs-pubkey').value,
+      passphrase: document.getElementById('hs-pass').value,
+    });
+    document.getElementById('hs-pass').value = '';
+    box.innerHTML = `<div class="msg ok">Host certificate signed. Copy to peer VM and run install-cert --type host:</div>
+      <pre id="last-hcert">${esc(res.cert)}</pre>
+      <button class="btn secondary sm" style="margin-top:6px" onclick="copyText(document.getElementById('last-hcert').textContent)">Copy Host Cert</button>
+      <pre>${esc(res.cert_info)}</pre>`;
+    loadStatus();
+  } catch (err) {
+    box.innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
+  }
+}
+
+function quickEndSerial(serial) {
+  document.getElementById('es-serials').value = serial;
+  runEndSession();
+}
+
+async function runEndSession() {
+  const box = document.getElementById('es-result');
+  const serials = document.getElementById('es-serials').value.split(',').map(s => s.trim()).filter(Boolean);
+  box.innerHTML = '<div class="muted" style="margin-top:10px">Ending session on both sides...</div>';
+  try {
+    const res = await api('/api/end-session', {
+      serials,
+      agent_user: document.getElementById('es-agent').value,
+      vm_host: document.getElementById('es-vm').value,
+    });
+    box.innerHTML = `<div class="msg ok">${esc(res.output)}</div>`;
+    loadStatus();
+  } catch (err) {
+    box.innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
+  }
+}
+
+loadStatus();
+</script>
+</body>
+</html>
