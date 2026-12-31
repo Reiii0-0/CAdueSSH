@@ -117,13 +117,16 @@ cmd_init() {
         log_error "init requires --laptop-user (allowed operator cert principal)."
         exit 1
     fi
+    if [[ "$vm_user" == "root" ]]; then
+        log_warn "PEER_VM_USER is 'root', while sshd_config.peer-vm sets 'PermitRootLogin no'. Outbound VM -> Laptop works, but inbound Laptop -> VM will reject root login."
+    fi
     if [[ "$vm_port" -lt 1024 ]]; then
         log_warn "Port $vm_port < 1024 usually requires root; use 2222 for unprivileged sshd."
     fi
 
     if [[ -z "$listen_ip" ]]; then
         if command -v tailscale >/dev/null 2>&1; then
-            listen_ip="$(tailscale ip -4 2>/dev/null || true)"
+            listen_ip="$(tailscale ip -4 2>/dev/null || tailscale ip 2>/dev/null | head -n1 || true)"
         fi
         listen_ip="${listen_ip:-127.0.0.1}"
     fi
@@ -185,7 +188,7 @@ EOF
 
 cmd_install_trust() {
     local persist_dir="$DEFAULT_PERSIST_DIR"
-    local ca_host_pub="" ca_user_pub="" revoked_keys=""
+    local ca_host_pub="" ca_user_pub="" revoked_keys="" proxy_cmd=""
     local known_hosts="" ssh_config="$HOME/.ssh/config"
 
     while [[ $# -gt 0 ]]; do
@@ -194,6 +197,7 @@ cmd_install_trust() {
             --ca-host-pub) ca_host_pub="$2"; shift 2 ;;
             --ca-user-pub) ca_user_pub="$2"; shift 2 ;;
             --revoked-keys) revoked_keys="$2"; shift 2 ;;
+            --proxy-command) proxy_cmd="$2"; shift 2 ;;
             --known-hosts) known_hosts="$2"; shift 2 ;;
             --ssh-config) ssh_config="$2"; shift 2 ;;
             *) log_error "Unknown option for install-trust: $1"; exit 1 ;;
@@ -247,6 +251,10 @@ cmd_install_trust() {
     rm -f "$tmp_kh"
     chmod 600 "$known_hosts"
 
+    local proxy_line=""
+    if [[ -n "$proxy_cmd" ]]; then
+        proxy_line="    ProxyCommand ${proxy_cmd}"
+    fi
     local client_tpl="$CONFIGS_DIR/ssh_config.peer"
     local rendered
     rendered="$(sed \
@@ -254,6 +262,7 @@ cmd_install_trust() {
         -e "s|{{PEER_IP}}|${LAPTOP_IP}|g" \
         -e "s|{{PEER_USER}}|${LAPTOP_AGENT_USER}|g" \
         -e "s|{{PEER_PORT}}|${LAPTOP_PORT}|g" \
+        -e "s|{{PEER_PROXY_LINE}}|${proxy_line}|g" \
         -e "s|{{PEER_IDENTITY_FILE}}|${persist_dir}/client/id_ed25519|g" \
         -e "s|{{PEER_CERT_FILE}}|${persist_dir}/client/id_ed25519-cert.pub|g" \
         -e "s|{{PEER_KNOWN_HOSTS}}|${known_hosts}|g" \
@@ -341,7 +350,7 @@ cmd_start() {
     local listen_ip="${listen_override:-$PEER_VM_LISTEN}"
     if [[ -z "$listen_override" ]] && command -v tailscale >/dev/null 2>&1; then
         local ts_ip
-        ts_ip="$(tailscale ip -4 2>/dev/null || true)"
+        ts_ip="$(tailscale ip -4 2>/dev/null || tailscale ip 2>/dev/null | head -n1 || true)"
         [[ -n "$ts_ip" ]] && listen_ip="$ts_ip"
     fi
     if [[ "$listen_ip" == "0.0.0.0" || "$listen_ip" == "::" ]]; then
@@ -409,7 +418,7 @@ cmd_status() {
     fi
 
     if command -v tailscale >/dev/null 2>&1; then
-        log_info "Tailscale IP: $(tailscale ip -4 2>/dev/null || echo 'disconnected')"
+        log_info "Tailscale IP: $(tailscale ip -4 2>/dev/null || tailscale ip 2>/dev/null | head -n1 || echo 'disconnected')"
     fi
 
     for cert in "$persist_dir/sshd/ssh_host_ed25519_key-cert.pub" "$persist_dir/client/id_ed25519-cert.pub"; do

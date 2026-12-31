@@ -16,6 +16,7 @@ ca/sessions.log
 ca/revoked_keys
 ca/revoked_keys.*
 ca/*.krl
+ca/peers/
 *.local
 *.secret
 *.bak.*

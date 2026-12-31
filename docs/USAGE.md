@@ -23,7 +23,8 @@ When you run `caduessh` from another directory, `PROJECT_DIR` still resolves to 
 | `caduessh client` | Configure this host as an SSH client (alias `phone`). |
 | `caduessh wizard` | Create `config.env` interactively. |
 | `caduessh peer-ca <subcommand>` | Manage the master SSH CA (`init`, `sign-host`, `approve`, `revoke`, `list`, `inspect`, `export-pub`). |
-| `caduessh peer-laptop [options]` | Configure the laptop side with a restricted user, POSIX ACL workspace, cert-only drop-in, and scoped `@cert-authority`. |
+| `caduessh peer-laptop [options]` | Configure the laptop side with a restricted user, cert-only drop-in, and scoped `@cert-authority`. |
+| `caduessh workspace <subcommand>` | Create an isolated bind-mounted workspace and manage `ro`/`rw` shared folders (`init`, `share`, `unshare`, `list`, `check`). |
 | `caduessh peer-vm <subcommand>` | Configure an ephemeral VM inside persistent `$HOME/.caduessh/` (`init`, `install-trust`, `install-cert`, `start`, `stop`, `status`, `csr`). |
 | `caduessh sign-host [options]` | Shorthand for `peer-ca sign-host`. |
 | `caduessh approve [options]` | Shorthand for `peer-ca approve`. |
@@ -56,9 +57,19 @@ Run with `--dry-run` first, then with `sudo` when ready to modify `/etc/ssh` and
 
 - `--agent-user USER` sets the low-privilege laptop user (default `muse-agent`).
 - `--agent-principal NAME` sets the required certificate principal.
-- `--workspace DIR` and `--workspace-mode <ro|rw>` grant POSIX ACL access to one project directory.
+- `--workspace DIR` and `--workspace-mode <ro|rw>` delegate to `peer-workspace.sh init` (bind mount) so `/home/<owner>` stays sealed (`700`).
 - `--vm-host NAME`, `--vm-ip IP`, `--vm-user USER`, and `--vm-port PORT` configure the operator client entry for the peer VM.
 - `--ca-dir DIR` overrides the master CA directory.
+
+### `workspace`
+
+`workspace` keeps `/home/<owner>` at mode `700` with no traverse ACL for `muse-agent`. Instead of pointing symlinks outside a sealed home directory (which `muse-agent` cannot follow when `/home/<owner>` is `700`), extra project folders are exposed inside the workspace with kernel bind mounts.
+
+- `workspace init [--workspace DIR] [--agent-user USER] [--persist-fstab] [--dry-run]` creates the workspace (`2770`, default ACLs for owner and agent) and bind-mounts it to `/home/<agent-user>/workspace`.
+- `workspace share --src DIR [--name NAME] [--mode ro|rw] [--persist-fstab] [--dry-run]` bind-mounts one folder inside the workspace. Mode `ro` uses `remount,bind,ro` so the kernel rejects writes. Sensitive paths (`/`, `/etc`, `/root`, owner home root, `.ssh`, `ca/`) are refused.
+- `workspace unshare --name NAME [--dry-run]` unmounts the share, removes the empty mountpoint, drops its `/etc/fstab` line, and strips the agent ACL from the source folder.
+- `workspace list` prints mount state and active shared subdirectories.
+- `workspace check` verifies isolation directly as `muse-agent` (can write inside workspace, cannot list owner home, `Workspace/Project`, or `SSH/ca`, and cannot write to `ro` shares).
 
 ### `peer-vm`
 

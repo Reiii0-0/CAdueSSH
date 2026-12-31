@@ -28,6 +28,7 @@ show_help() {
     echo "  client      Set up this device as a client (alias: phone)"
     echo "  peer-ca     Manage master SSH CA (init, export-pub, list, inspect)"
     echo "  peer-laptop Set up laptop side of 2-way mutual CA + restricted agent user"
+    echo "  workspace   Manage isolated peer workspace & ro/rw bind-mount shares"
     echo "  peer-vm     Set up ephemeral VM side in persistent \$HOME/.caduessh/"
     echo "  sign-host   Sign a peer host public key with the master CA"
     echo "  approve     Approve a short-lived user cert (Factor 2 session grant)"
@@ -57,7 +58,7 @@ EXTRA_ARGS=()
 # Peer subcommands accept arbitrary passthrough flags directly
 if [[ $# -gt 0 ]]; then
     case "$1" in
-        peer-ca|peer-laptop|peer-vm|sign-host|approve|end-session|certs|gui|revoke)
+        peer-ca|peer-laptop|workspace|peer-vm|sign-host|approve|end-session|certs|gui|revoke)
             COMMAND="$1"
             shift
             EXTRA_ARGS=("$@")
@@ -155,6 +156,9 @@ case $COMMAND in
         ;;
     peer-laptop)
         run_script "scripts/setup-peer-laptop.sh" "${EXTRA_ARGS[@]}"
+        ;;
+    workspace)
+        run_script "scripts/peer-workspace.sh" "${EXTRA_ARGS[@]}"
         ;;
     peer-vm)
         run_script "scripts/setup-peer-vm.sh" "${EXTRA_ARGS[@]}"

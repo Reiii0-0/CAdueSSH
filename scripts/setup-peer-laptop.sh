@@ -119,31 +119,15 @@ main() {
         log_success "Created locked-password user '$AGENT_USER' (no sudo/wheel membership)."
     fi
 
-    # 2. Optional scoped workspace ACL
+    # 2. Optional isolated workspace via bind mount (keeps owner HOME sealed 700)
     if [[ -n "$WORKSPACE_DIR" ]]; then
-        log_step "Step 2: Applying ${WORKSPACE_MODE} ACL on '$WORKSPACE_DIR'"
-        if [[ ! -d "$WORKSPACE_DIR" ]]; then
-            log_error "Workspace directory does not exist: $WORKSPACE_DIR"
-            exit 1
+        log_step "Step 2: Setting up isolated workspace '$WORKSPACE_DIR' (mode: $WORKSPACE_MODE)"
+        local ws_args=("init" "--workspace" "$WORKSPACE_DIR" "--agent-user" "$AGENT_USER" "--persist-fstab")
+        [[ $DRY_RUN -eq 1 ]] && ws_args+=("--dry-run")
+        "$SCRIPT_DIR/peer-workspace.sh" "${ws_args[@]}"
+        if [[ "$WORKSPACE_MODE" == "ro" ]]; then
+            log_info "Note: workspace itself is writable for exchanging files. Use 'caduessh workspace share --src <dir> --mode ro' for read-only project mounts."
         fi
-        if ! command -v setfacl >/dev/null 2>&1; then
-            log_error "setfacl not found. Install 'acl' package first."
-            exit 1
-        fi
-        local acl_perm="rX"
-        local def_perm="rX"
-        if [[ "$WORKSPACE_MODE" == "rw" ]]; then
-            acl_perm="rwX"
-            def_perm="rwX"
-        fi
-        local parent_dir
-        parent_dir="$(dirname "$WORKSPACE_DIR")"
-        run_cmd setfacl -m "u:${AGENT_USER}:--x" "$parent_dir"
-        run_cmd setfacl -R -m "u:${AGENT_USER}:${acl_perm}" "$WORKSPACE_DIR"
-        if [[ "$WORKSPACE_MODE" == "rw" ]]; then
-            run_cmd setfacl -R -d -m "u:${AGENT_USER}:${def_perm}" "$WORKSPACE_DIR"
-        fi
-        log_success "Granted ${WORKSPACE_MODE} access to '$WORKSPACE_DIR' for '$AGENT_USER'."
     fi
 
     # 3. Deploy CA public key, KRL, principals, and Match User drop-in
@@ -185,6 +169,26 @@ main() {
             safe_backup /etc/ssh/sshd_config
             sed -i -E "s|^(AllowUsers .*)|\1 ${AGENT_USER}|" /etc/ssh/sshd_config
             log_info "Added '$AGENT_USER' to AllowUsers in /etc/ssh/sshd_config"
+        fi
+
+        # Ensure /etc/ssh/sshd_config includes drop-in directory (sshd_config.hardened omits it)
+        if ! grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' /etc/ssh/sshd_config; then
+            safe_backup /etc/ssh/sshd_config
+            # Append Include so Match User block in 60-caduessh-peer.conf takes effect without overriding top-level defaults
+            printf "\n# CAdueSSH drop-in support\nInclude /etc/ssh/sshd_config.d/*.conf\n" >> /etc/ssh/sshd_config
+            log_info "Added 'Include /etc/ssh/sshd_config.d/*.conf' to /etc/ssh/sshd_config"
+        fi
+
+        # Warn if host certificate is missing or signed by an older/different CA
+        local expected_ca_fp current_host_ca_fp
+        expected_ca_fp="$(ssh-keygen -lf "$CA_DIR_LOCAL/ca_host_key.pub" 2>/dev/null | awk '{print $2}' || echo "")"
+        if [[ ! -f /etc/ssh/ssh_host_ed25519_key-cert.pub ]]; then
+            log_warn "Missing /etc/ssh/ssh_host_ed25519_key-cert.pub! Re-sign /etc/ssh/ssh_host_ed25519_key.pub with $CA_DIR_LOCAL/ca_host_key."
+        elif [[ -n "$expected_ca_fp" ]]; then
+            current_host_ca_fp="$(ssh-keygen -L -f /etc/ssh/ssh_host_ed25519_key-cert.pub 2>/dev/null | awk '/Signing CA:/ {print $4}' || echo "")"
+            if [[ -n "$current_host_ca_fp" && "$current_host_ca_fp" != "$expected_ca_fp" ]]; then
+                log_warn "Host cert Signing CA ($current_host_ca_fp) does NOT match $CA_DIR_LOCAL/ca_host_key.pub ($expected_ca_fp)! Re-sign /etc/ssh/ssh_host_ed25519_key.pub."
+            fi
         fi
 
         if ! sshd -t; then
@@ -236,6 +240,7 @@ main() {
                 -e "s|{{PEER_IP}}|${VM_IP}|g" \
                 -e "s|{{PEER_USER}}|${VM_USER}|g" \
                 -e "s|{{PEER_PORT}}|${VM_PORT}|g" \
+                -e "s|{{PEER_PROXY_LINE}}||g" \
                 -e "s|{{PEER_IDENTITY_FILE}}|~/.ssh/id_ed25519|g" \
                 -e "s|{{PEER_CERT_FILE}}|~/.ssh/id_ed25519-cert.pub|g" \
                 -e "s|{{PEER_KNOWN_HOSTS}}|~/.ssh/known_hosts|g" \

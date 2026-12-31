@@ -8,6 +8,7 @@ Match User {{PEER_AGENT_USER}}
     PubkeyAuthentication yes
     AuthenticationMethods publickey
     AuthorizedKeysFile none
+    AuthorizedKeysCommand none
     TrustedUserCAKeys /etc/ssh/ca_user_key.pub
     AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
     RevokedKeys /etc/ssh/ca/revoked_keys
@@ -16,7 +17,6 @@ Match User {{PEER_AGENT_USER}}
     X11Forwarding no
     PermitTunnel no
     GatewayPorts no
-    PermitUserEnvironment no
     MaxAuthTries 2
     MaxSessions 2
     ClientAliveInterval 180

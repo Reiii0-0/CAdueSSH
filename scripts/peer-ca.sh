@@ -182,7 +182,10 @@ cmd_sign_host() {
     fi
 
     ttl="$(validate_ttl "$ttl")"
-    local principals="$host_name"
+    local host_lower principals
+    host_lower="$(tr '[:upper:]' '[:lower:]' <<< "$host_name")"
+    principals="$host_name"
+    [[ "$host_lower" != "$host_name" ]] && principals="${principals},${host_lower}"
     [[ -n "$host_ip" ]] && principals="${principals},${host_ip}"
 
     local serial cert_id validity

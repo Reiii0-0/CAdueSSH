@@ -4,7 +4,7 @@ Host {{PEER_ALIAS}}
     HostKeyAlias {{PEER_ALIAS}}
     User {{PEER_USER}}
     Port {{PEER_PORT}}
-
+{{PEER_PROXY_LINE}}
     # Mutual CA + short-lived user certificate auth
     IdentityFile {{PEER_IDENTITY_FILE}}
     CertificateFile {{PEER_CERT_FILE}}
