@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ============================================================
 # CAdueSSH - Universal SSH + Tailscale + CA setup
-# Version 2.0.0
+# Version 2.1.0
 # ============================================================
 
-VERSION="2.0.0"
+VERSION="2.1.0"
 
 # Source libraries
 source "$(dirname "$0")/scripts/common.sh"
